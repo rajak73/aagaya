@@ -8,13 +8,12 @@ import { Logo } from "@/components/brand/logo";
 import { NotificationBell } from "@/components/inbox";
 import { LinkButton } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
+import { useDevTools } from "@/lib/app-config";
 import { useMe } from "@/lib/hooks";
 import { useLogout } from "@/lib/session-client";
 import { cn } from "@/lib/utils";
 
-const isDev = process.env.NODE_ENV !== "production";
-
-function navLinks(loggedIn: boolean, isAdmin: boolean) {
+function navLinks(loggedIn: boolean, isAdmin: boolean, isDev: boolean) {
   return [
     { href: "/#how", label: "How it works" },
     { href: "/demo-store", label: "Demo store" },
@@ -29,7 +28,8 @@ export function Header() {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const logout = useLogout();
-  const links = navLinks(Boolean(user), Boolean(user?.isAdmin));
+  const devTools = useDevTools();
+  const links = navLinks(Boolean(user), Boolean(user?.isAdmin), devTools);
   const loginHref = pathname && pathname !== "/" && pathname !== "/login" ? `/login?next=${encodeURIComponent(pathname)}` : "/login";
   // Whole code point, not [0]: a name starting with an emoji would yield half a surrogate pair.
   const initial = Array.from(user?.name?.trim() ?? "")[0]?.toUpperCase() ?? null;

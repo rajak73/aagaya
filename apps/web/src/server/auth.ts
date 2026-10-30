@@ -22,15 +22,17 @@ import {
   SESSION_TTL_DAYS,
 } from "@aagaya/shared";
 import type { OtpRequestResponse, UserDTO } from "@/lib/contracts";
-import { adminPhones, exposeDevOtp } from "./config";
+import { exposeDevOtp, isAdminPhone } from "./config";
 import { toUserDTO } from "./dto";
 import { AppError } from "./errors";
 import { enqueueOtp } from "./queues";
+import { hitLimit, LIMITS } from "./rate-limit";
 
 const log = createLogger("web:auth");
 
 export const OTP_RESEND_COOLDOWN_SEC = 30;
 export const OTP_MAX_PER_PHONE_PER_HOUR = 5;
+export const OTP_MAX_PER_PHONE_PER_DAY = 10;
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export const hashOtp = (code: string) => sha256(code + getEnv().SESSION_SECRET);
@@ -54,18 +56,39 @@ export async function requestOtp(db: Database, input: { phone: string; ip: strin
     const recent = await tx
       .select({ ageSec: sql<number>`extract(epoch from now() - ${otpCodes.createdAt})::float8` })
       .from(otpCodes)
-      .where(and(eq(otpCodes.phone, phone), gt(otpCodes.createdAt, sql`now() - interval '1 hour'`)))
+      .where(and(eq(otpCodes.phone, phone), gt(otpCodes.createdAt, sql`now() - interval '24 hours'`)))
       .orderBy(desc(otpCodes.createdAt));
+    const lastHour = recent.filter((r) => Number(r.ageSec) < 3600);
     const latestAge = recent.length ? Number(recent[0]!.ageSec) : Infinity;
     if (latestAge < OTP_RESEND_COOLDOWN_SEC) {
       throw new AppError("RATE_LIMITED", "Please wait a few seconds before requesting another code", {
         retryAfterSec: Math.ceil(OTP_RESEND_COOLDOWN_SEC - latestAge),
       });
     }
-    if (recent.length >= OTP_MAX_PER_PHONE_PER_HOUR) {
-      const oldestAge = Number(recent[recent.length - 1]!.ageSec);
+    if (lastHour.length >= OTP_MAX_PER_PHONE_PER_HOUR) {
+      const oldestAge = Number(lastHour[lastHour.length - 1]!.ageSec);
       throw new AppError("RATE_LIMITED", "Too many codes requested for this number, try again later", {
         retryAfterSec: Math.ceil(3600 - oldestAge),
+      });
+    }
+    if (recent.length >= OTP_MAX_PER_PHONE_PER_DAY) {
+      const oldestAge = Number(recent[OTP_MAX_PER_PHONE_PER_DAY - 1]!.ageSec);
+      throw new AppError("RATE_LIMITED", "Too many codes requested for this number today, try again tomorrow", {
+        retryAfterSec: Math.ceil(86_400 - oldestAge),
+      });
+    }
+    // Last, so requests refused above don't eat into the budget everyone shares.
+    const budget = await hitLimit(LIMITS.otpGlobal, "all");
+    if (budget.exceeded) {
+      if (budget.count === LIMITS.otpGlobal.max + 1) {
+        log.error("GLOBAL OTP BUDGET EXHAUSTED: refusing all OTP sends for the rest of this window (possible SMS pumping)", {
+          limit: LIMITS.otpGlobal.max,
+          windowSec: LIMITS.otpGlobal.windowSec,
+          ip: input.ip,
+        });
+      }
+      throw new AppError("RATE_LIMITED", "Lots of people are logging in right now, try again in a minute", {
+        retryAfterSec: budget.retryAfterSec,
       });
     }
     const [inserted] = await tx
@@ -135,7 +158,8 @@ export async function verifyOtp(
       .set({ consumedAt: sql`now()` })
       .where(and(eq(otpCodes.phone, phone), isNull(otpCodes.consumedAt)));
 
-    const isAdmin = adminPhones().has(phone);
+    // Informational only: authorisation always re-reads ADMIN_PHONES (see toUserDTO).
+    const isAdmin = isAdminPhone(phone);
     const [user] = await tx
       .insert(users)
       .values({ phone, isAdmin, lastLoginAt: sql`now()` })

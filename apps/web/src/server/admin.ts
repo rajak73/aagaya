@@ -4,6 +4,7 @@ import type { AdminStatsDTO } from "@/lib/contracts";
 import { iso } from "./dto";
 import { AppError } from "./errors";
 import { enqueueCheck, getQueueCounts } from "./queues";
+import { listStoreDemand } from "./store-demand";
 
 const TOP_LIMIT = 10;
 
@@ -12,7 +13,7 @@ const date = (v: unknown) => (v === null || v === undefined ? null : v instanceo
 
 /** GET /api/admin/stats: a handful of aggregate queries (run in parallel) plus BullMQ counts. */
 export async function getAdminStats(db: DbOrTx): Promise<AdminStatsDTO> {
-  const [totalsRows, byStore, byChannelRows, topProducts, failures, queues] = await Promise.all([
+  const [totalsRows, byStore, byChannelRows, topProducts, failures, queues, requestedStores] = await Promise.all([
     db.execute<Record<string, unknown>>(sql`
       SELECT
         (SELECT count(*) FROM users) AS users,
@@ -60,6 +61,7 @@ export async function getAdminStats(db: DbOrTx): Promise<AdminStatsDTO> {
       LIMIT ${TOP_LIMIT}
     `),
     getQueueCounts(),
+    listStoreDemand(),
   ]);
 
   const t = totalsRows[0] ?? {};
@@ -107,6 +109,7 @@ export async function getAdminStats(db: DbOrTx): Promise<AdminStatsDTO> {
       lastCheckedAt: iso(date(r.last_checked_at)),
     })),
     queues,
+    requestedStores,
   };
 }
 

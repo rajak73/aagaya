@@ -7,7 +7,8 @@ import { ArrowUpRight, BellRing, Flame, Share2, Users } from "lucide-react";
 import { keys } from "@/lib/api";
 import type { ProductPageDTO } from "@/lib/contracts";
 import { useNow } from "@/lib/hooks";
-import { eventCopy, isSoldOut, restockInsightLine } from "@/lib/product";
+import { productDisplayName } from "@aagaya/shared";
+import { eventGroupCopy, groupEvents, isSoldOut, restockInsightLine } from "@/lib/product";
 import { cn, formatDateTime, plural, timeAgo, trackHref } from "@/lib/utils";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
 import { LiveDot, Sticker } from "@/components/ui/bits";
@@ -56,6 +57,9 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
   const soldOut = product.variants.filter(isSoldOut);
   const inStock = product.variants.filter((v) => !isSoldOut(v));
   const watchHref = trackHref(product.url);
+  const name = productDisplayName(product.brand, product.title);
+  const variantOrder = new Map(product.variants.map((v, i) => [v.id, i]));
+  const groups = groupEvents(history, variantOrder);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-12">
@@ -166,7 +170,7 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
                 Buy <ArrowUpRight className="size-5" aria-hidden />
               </AnchorButton>
             ) : null}
-            <ShareButton title={product.title} />
+            <ShareButton title={name} />
           </div>
 
           {/* insight */}
@@ -191,28 +195,31 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
             <h2 id="history" className="display text-[34px]">
               History
             </h2>
-            {history.length === 0 ? (
+            {groups.length === 0 ? (
               <p className="mt-3 rounded-2xl border-2 border-dashed border-ink/25 p-5 text-sm text-muted">
                 Nothing yet — we only just started watching this one. Restocks, sell-outs and price changes will show up here.
               </p>
             ) : (
               <ol className="relative mt-5 space-y-5 border-l-2 border-ink/15 pl-6">
-                {history.map((e) => {
-                  const c = eventCopy(e);
+                {groups.map((g) => {
+                  const c = eventGroupCopy(g, product.variants.length);
                   return (
-                    <li key={e.id} className="relative">
+                    <li key={g.key} className="relative">
                       <span
                         className={cn(
                           "absolute top-1 -left-[33px] size-4 rounded-full border-2 border-ink",
                           TONE_DOT[c.tone],
-                          e.type === "restock" && "ring-4 ring-volt/40",
+                          g.type === "restock" && "ring-4 ring-volt/40",
                         )}
                         aria-hidden
                       />
-                      <p className={cn("font-semibold", e.type === "restock" && "font-bold")}>{c.title}</p>
+                      <p className={cn("font-semibold", g.type === "restock" && "font-bold")}>
+                        {c.title}
+                        {c.detail ? <span className="font-medium text-muted"> · {c.detail}</span> : null}
+                      </p>
                       <p className="text-xs text-muted">
-                        <time dateTime={e.createdAt} title={formatDateTime(e.createdAt)}>
-                          {timeAgo(e.createdAt, now)} · {formatDateTime(e.createdAt)}
+                        <time dateTime={g.createdAt} title={formatDateTime(g.createdAt)}>
+                          {timeAgo(g.createdAt, now)} · {formatDateTime(g.createdAt)}
                         </time>
                       </p>
                     </li>

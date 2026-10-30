@@ -29,12 +29,16 @@ export function hostOf(text: string): string | null {
   }
 }
 
-/** Friendly copy for POST /api/products/resolve failures. */
-export function resolveErrorCopy(code: ClientErrorCode, url: string): ErrorCopy {
+/** Friendly copy for POST /api/products/resolve failures. `message` is the API's error message. */
+export function resolveErrorCopy(code: ClientErrorCode, url: string, message?: string): ErrorCopy {
   const host = hostOf(url);
   switch (code) {
     case "INVALID_URL":
     case "BAD_REQUEST":
+      // A store we track, but a page that isn't one product (category, search, home...).
+      if (message && /not a product/i.test(message)) {
+        return { title: "Yeh product page nahi hai", body: message, repaste: true };
+      }
       return {
         title: "Yeh link nahi lag raha",
         body: "Paste the full product link — it starts with https:// and opens the product page. In the Myntra or AJIO app, tap Share → Copy link.",
@@ -43,7 +47,7 @@ export function resolveErrorCopy(code: ClientErrorCode, url: string): ErrorCopy 
     case "UNSUPPORTED_STORE":
       return {
         title: host ? `We don't track ${host} yet` : "We don't track that store yet",
-        body: "Here's where AaGaya works today. We're adding stores — or try the demo store to see how alerts feel.",
+        body: "We've noted your vote — the most-asked-for stores get added first. Here's where AaGaya works today, or try the demo store to see how alerts feel.",
         repaste: true,
         stores: true,
       };

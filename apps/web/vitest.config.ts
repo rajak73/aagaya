@@ -22,6 +22,9 @@ export default defineConfig({
       REDIS_URL: TEST_REDIS_URL,
       SESSION_SECRET: "test-session-secret-0123456789abcdef0123456789abcdef",
       APP_URL: "http://app.test",
+      // app.test isn't localhost, so dev tools (OTP echo, outbox) are forced on; gating tests flip it.
+      DEV_TOOLS: "1",
+      CLIENT_IP_HEADER: "",
       DEMO_STORE_BASE_URL: "http://demo.test",
       ADMIN_PHONES: "+919999999999",
       FETCH_PROXY_URL: "",

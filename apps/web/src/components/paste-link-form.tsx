@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore, useTransition } from "react";
 import { ArrowRight, ClipboardPaste, Link2, Sparkles } from "lucide-react";
 import { cn, trackHref } from "@/lib/utils";
 
@@ -19,6 +19,7 @@ export function PasteLinkForm({
   autoFocus,
   size = "lg",
   tone = "light",
+  onResubmit,
 }: {
   className?: string;
   /** If set, shows a "try a demo link" shortcut. */
@@ -26,12 +27,18 @@ export function PasteLinkForm({
   autoFocus?: boolean;
   size?: "md" | "lg";
   tone?: "light" | "dark";
+  /**
+   * Called with the link before navigating; return true if it was handled in place (e.g. the
+   * track page retrying the link it is already showing, where a push to the same URL is a no-op).
+   */
+  onResubmit?: (url: string) => boolean;
 }) {
   const router = useRouter();
   const id = useId();
   const [value, setValue] = useState("");
   const [hint, setHint] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // Pending only while the navigation is in flight; a push that goes nowhere ends it too.
+  const [busy, startNavigation] = useTransition();
   const canPaste = useSyncExternalStore(
     noop,
     () => typeof navigator !== "undefined" && Boolean(navigator.clipboard?.readText),
@@ -49,8 +56,8 @@ export function PasteLinkForm({
       return;
     }
     setHint(null);
-    setBusy(true);
-    router.push(trackHref(url));
+    if (onResubmit?.(url)) return;
+    startNavigation(() => router.push(trackHref(url)));
   };
 
   const pasteFromClipboard = async () => {
@@ -70,7 +77,10 @@ export function PasteLinkForm({
   const dark = tone === "dark";
 
   return (
+    // action/method/name make it a plain GET to /track before hydration (or without JS).
     <form
+      action="/track"
+      method="get"
       className={cn("w-full", className)}
       onSubmit={(e) => {
         e.preventDefault();
@@ -90,6 +100,7 @@ export function PasteLinkForm({
         <Link2 className="size-5 shrink-0 text-muted" aria-hidden />
         <input
           id={id}
+          name="url"
           type="url"
           inputMode="url"
           autoComplete="off"
@@ -113,10 +124,9 @@ export function PasteLinkForm({
           aria-describedby={hint ? `${id}-hint` : undefined}
           aria-invalid={hint ? true : undefined}
           className={cn(
-            "min-w-0 flex-1 bg-transparent py-3 text-base font-medium text-ink placeholder:text-faint focus:outline-none",
+            "min-w-0 flex-1 bg-transparent py-3 text-base font-medium text-ink placeholder:text-faint outline-none focus:outline-none",
             size === "lg" && "sm:text-lg",
           )}
-          style={{ outline: "none" }}
         />
         <button
           type="submit"

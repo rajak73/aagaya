@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, BellRing, Inbox, LogOut, Mail, MessageCircle, Send } from "lucide-react";
+import { ArrowLeft, BellRing, Inbox, LogOut, Mail, MailCheck, MailWarning, MessageCircle, RefreshCw, Send, X } from "lucide-react";
 import { maskPhone } from "@aagaya/shared";
 import { api, isApiError } from "@/lib/api";
 import type { UpdateMeBody, UserDTO } from "@/lib/contracts";
+import { useDevTools } from "@/lib/app-config";
 import { useChannels, useMe } from "@/lib/hooks";
 import { useLogout } from "@/lib/session-client";
 import { cn, formatDate } from "@/lib/utils";
@@ -15,9 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/bits";
 import { Switch } from "@/components/ui/switch";
 
-const isDev = process.env.NODE_ENV !== "production";
-
 function DevBadge() {
+  const isDev = useDevTools();
   const label = (
     <span className="rounded-md border border-ink/25 bg-paper px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-muted uppercase">
       dev outbox
@@ -80,15 +80,65 @@ function Panel({ title, children, id }: { title: string; children: React.ReactNo
   );
 }
 
-export function Settings() {
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i;
+
+function emailProblem(v: string): string | null {
+  if (!v) return null;
+  if (!EMAIL_RE.test(v)) return "That email doesn't look right. Check for typos, like a missing @ or .com";
+  return null;
+}
+
+/** Outcome of the emailed confirmation link (/api/me/email/confirm redirects here with ?email=). */
+function EmailBanner({ status, onClose }: { status: "verified" | "invalid"; onClose: () => void }) {
+  const ok = status === "verified";
+  return (
+    <div
+      role="status"
+      className={cn(
+        "mt-6 flex items-start gap-3 rounded-2xl border-2 border-ink p-4",
+        ok ? "bg-volt shadow-hard-sm" : "bg-hot-soft",
+      )}
+    >
+      <span className="grid size-9 shrink-0 place-items-center rounded-xl border-2 border-ink bg-card" aria-hidden>
+        {ok ? <MailCheck className="size-5" /> : <MailWarning className="size-5" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-bold">{ok ? "Email confirmed ✅" : "That link didn't work"}</p>
+        <p className="text-sm text-ink/75">
+          {ok
+            ? "Alert copies will land in your inbox (if email alerts are on below)."
+            : "It may have expired (links last 24 hours) or your email changed since. Send yourself a fresh one below."}
+        </p>
+      </div>
+      <button type="button" onClick={onClose} className="-m-1.5 grid size-11 shrink-0 place-items-center rounded-xl hover:bg-ink/10" aria-label="Dismiss">
+        <X className="size-5" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid" }) {
   const { user, mutate, isLoading } = useMe();
   const { data: channels } = useChannels();
   const logout = useLogout();
   const push = usePush();
   const tg = useTelegramConnect();
+  const devTools = useDevTools();
   const [name, setName] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [savingField, setSavingField] = useState<string | null>(null);
+  const [banner, setBanner] = useState(emailStatus ?? null);
+  const [devVerifyUrl, setDevVerifyUrl] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+
+  // Show the confirmation outcome once: drop ?email= from the URL so a refresh doesn't repeat it,
+  // and re-read the account (it may have been confirmed in another tab or browser).
+  useEffect(() => {
+    if (!emailStatus) return;
+    window.history.replaceState(null, "", "/dashboard/settings");
+    void mutate();
+  }, [emailStatus, mutate]);
 
   if (!user) {
     return (
@@ -104,13 +154,16 @@ export function Settings() {
   const save = async (body: UpdateMeBody, field: string, ok?: string) => {
     setSavingField(field);
     try {
+      let dev: string | undefined;
       await mutate(
         async () => {
           const res = await api.updateMe(body);
+          dev = res.devVerifyUrl;
           return { user: res.user };
         },
         { optimisticData: (cur) => ({ user: cur?.user ? ({ ...cur.user, ...body } as UserDTO) : null }), rollbackOnError: true, revalidate: false },
       );
+      if (body.email !== undefined) setDevVerifyUrl(dev ?? null);
       if (ok) toast(ok);
       return true;
     } catch (err) {
@@ -118,6 +171,26 @@ export function Settings() {
       return false;
     } finally {
       setSavingField(null);
+    }
+  };
+
+  const resend = async () => {
+    setResending(true);
+    try {
+      const res = await api.sendEmailVerification();
+      setDevVerifyUrl(res.devVerifyUrl ?? null);
+      toast("Fresh link sent 📬", { description: `Check ${user.email} (and the spam folder).` });
+    } catch (err) {
+      if (isApiError(err, "RATE_LIMITED")) {
+        const mins = err.retryAfterSec ? Math.ceil(err.retryAfterSec / 60) : null;
+        toast.error("Thoda ruko — we've sent a few already", {
+          description: `Check your inbox and spam folder${mins ? `, or try again in ${mins} min` : ""}.`,
+        });
+      } else {
+        toast.error("Couldn't send the link. Try again?");
+      }
+    } finally {
+      setResending(false);
     }
   };
 
@@ -134,6 +207,7 @@ export function Settings() {
       </Link>
       <h1 className="display mt-3 text-6xl sm:text-7xl">Settings</h1>
       <p className="mt-2 text-muted">Choose where your &ldquo;Aa gaya!&rdquo; pings land. Turn on two — restocks don&apos;t wait.</p>
+      {banner ? <EmailBanner status={banner} onClose={() => setBanner(null)} /> : null}
 
       <div className="mt-8 space-y-6">
         <Panel title="Alerts go to" id="s-channels">
@@ -201,24 +275,84 @@ export function Settings() {
               tone="bg-ink"
               title="Email"
               devMode={channels ? !channels.email : false}
-              description={user.email ? `To ${user.email}` : "Add an email for a backup copy of every alert."}
+              description={
+                !user.email ? (
+                  "Add an email for a backup copy of every alert."
+                ) : user.emailVerified ? (
+                  <span className="inline-flex flex-wrap items-center gap-x-2">
+                    <span className="break-all">To {user.email}</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-mint-ink">
+                      <MailCheck className="size-3.5" aria-hidden /> Confirmed
+                    </span>
+                  </span>
+                ) : (
+                  <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="break-all">To {user.email}</span>
+                    <span className="rounded-md border-2 border-hot-ink/40 bg-hot-soft px-1.5 py-px text-[11px] font-bold tracking-wide text-hot-ink uppercase">
+                      Not confirmed
+                    </span>
+                  </span>
+                )
+              }
               control={
                 <Switch
                   label="Email alerts"
                   checked={user.emailOptIn}
                   disabled={!user.email || savingField === "email-opt"}
-                  onChange={(v) => void save({ emailOptIn: v }, "email-opt", v ? "Email alerts on" : "Email alerts off")}
+                  onChange={(v) =>
+                    void save(
+                      { emailOptIn: v },
+                      "email-opt",
+                      v ? (user.emailVerified ? "Email alerts on" : "Email alerts on — they start once you confirm your address") : "Email alerts off",
+                    )
+                  }
                 />
               }
             >
+              {user.email && !user.emailVerified ? (
+                <div className="mb-3 rounded-xl bg-paper px-3 py-2.5 text-sm">
+                  <p className="text-ink/80">
+                    We sent a confirmation link to <b className="break-all">{user.email}</b>. Tap it to start getting email alerts.
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3">
+                    <button
+                      type="button"
+                      onClick={() => void resend()}
+                      disabled={resending}
+                      className="inline-flex min-h-11 items-center gap-1.5 font-semibold underline decoration-2 underline-offset-4 disabled:opacity-50"
+                    >
+                      <RefreshCw className={cn("size-4", resending && "animate-spin")} aria-hidden /> {resending ? "Sending…" : "Resend link"}
+                    </button>
+                    {devTools && devVerifyUrl ? (
+                      <a
+                        href={devVerifyUrl}
+                        className="inline-flex min-h-11 items-center gap-2 font-semibold text-ink hover:opacity-80"
+                        title="Email isn't configured here, so the link isn't really sent"
+                      >
+                        <span className="rounded-md bg-ink px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-volt uppercase">dev</span>
+                        Open the confirmation link
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <form
+                noValidate
                 className="flex gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const v = emailValue.trim();
-                  void save({ email: v || null, ...(v && !user.email ? { emailOptIn: true } : {}) }, "email", v ? "Email saved" : "Email removed").then(
-                    (ok) => ok && setEmail(null),
-                  );
+                  const problem = emailProblem(v);
+                  setEmailError(problem);
+                  if (problem) {
+                    document.getElementById("email")?.focus();
+                    return;
+                  }
+                  void save(
+                    { email: v || null, ...(v && !user.email ? { emailOptIn: true } : {}) },
+                    "email",
+                    v ? "Saved! Check your inbox for a confirmation link 📬" : "Email removed",
+                  ).then((ok) => ok && setEmail(null));
                 }}
               >
                 <label htmlFor="email" className="sr-only">
@@ -227,16 +361,33 @@ export function Settings() {
                 <input
                   id="email"
                   type="email"
+                  inputMode="email"
                   autoComplete="email"
+                  autoCapitalize="off"
+                  spellCheck={false}
                   placeholder="you@example.com"
                   value={emailValue}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="h-11 min-w-0 flex-1 rounded-xl border-2 border-ink/20 bg-paper px-3 text-[15px] focus:border-ink focus:bg-card"
+                  aria-invalid={emailError ? true : undefined}
+                  aria-describedby={emailError ? "email-error" : undefined}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (emailError) setEmailError(null);
+                  }}
+                  onBlur={() => emailDirty && setEmailError(emailProblem(emailValue.trim()))}
+                  className={cn(
+                    "h-11 min-w-0 flex-1 rounded-xl border-2 border-ink/20 bg-paper px-3 text-[15px] focus:border-ink focus:bg-card",
+                    emailError && "border-hot-ink focus:border-hot-ink",
+                  )}
                 />
                 <Button type="submit" variant="outline" size="md" disabled={!emailDirty} loading={savingField === "email"}>
                   Save
                 </Button>
               </form>
+              {emailError ? (
+                <p id="email-error" role="alert" className="mt-2 text-sm font-medium text-hot-ink">
+                  {emailError}
+                </p>
+              ) : null}
             </ChannelRow>
             <ChannelRow
               icon={<Inbox className="size-5 text-ink" />}

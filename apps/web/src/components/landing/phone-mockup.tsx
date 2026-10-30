@@ -177,7 +177,7 @@ export function PhoneMockup({ className }: { className?: string }) {
 
       {/* floating stickers */}
       <motion.span
-        className="absolute top-24 -left-6 z-10 rounded-xl border-2 border-ink bg-card px-2.5 py-1.5 text-sm font-black shadow-hard-sm sm:-left-12"
+        className="absolute -bottom-6 left-3 z-30 rounded-xl border-2 border-ink bg-card px-2.5 py-1.5 text-sm font-black shadow-hard-sm sm:-left-8"
         style={{ rotate: -10 }}
         animate={showAlert ? { scale: [1, 1.18, 1] } : { scale: 1 }}
         transition={{ duration: 0.45 }}
@@ -185,7 +185,8 @@ export function PhoneMockup({ className }: { className?: string }) {
         <span className={cn("transition-colors", showAlert ? "text-ink" : "text-faint line-through")}>UK 9</span>
       </motion.span>
       <motion.span
-        className="absolute -right-3 bottom-28 z-10 rounded-xl border-2 border-ink px-3 py-1.5 text-sm font-black tracking-wide uppercase shadow-hard-sm sm:-right-10"
+        // Hangs off the phone's bottom bezel: never over the chat, the alert or the lock-screen banner.
+        className="absolute -right-2 -bottom-6 z-30 rounded-xl border-2 border-ink px-3 py-1.5 text-sm font-black tracking-wide uppercase shadow-hard-sm sm:-right-8"
         style={{ rotate: 8 }}
         animate={{ backgroundColor: showAlert ? "#c6ff3d" : "#ff5a36" }}
       >

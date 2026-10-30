@@ -37,13 +37,21 @@ export function usePush() {
       void mutate(keys.me);
       return true;
     } catch (err) {
-      if (err instanceof PushError && err.reason === "denied") {
-        setState("denied");
-        toast.error("Notifications are blocked", { description: "Allow them for this site in your browser settings, then try again." });
-      } else if (err instanceof PushError) {
-        toast.error(err.message);
+      if (err instanceof PushError) {
+        if (err.reason === "denied") setState("denied");
+        // Nothing this browser can do about it (this session): stop offering the switch.
+        if (err.reason === "unsupported" || err.reason === "private") setState("unsupported");
+        const title =
+          err.reason === "denied"
+            ? "Notifications are blocked"
+            : err.reason === "private"
+              ? "Private window?"
+              : err.reason === "service" || err.reason === "unsupported"
+                ? "This browser can't do push"
+                : "Couldn't turn on browser alerts";
+        toast.error(title, { description: err.message, duration: 9000 });
       } else {
-        toast.error("Couldn't turn on browser alerts", { description: "Please try again." });
+        toast.error("Couldn't turn on browser alerts", { description: "Check your connection and try again." });
       }
       return false;
     } finally {
@@ -97,8 +105,18 @@ export function PushSwitch({ push }: { push: ReturnType<typeof usePush> }) {
   );
 }
 
-export function PushNudgeButton({ className, variant = "outline" }: { className?: string; variant?: "outline" | "volt" }) {
-  const { state, busy, enable } = usePush();
+export function PushNudgeButton({
+  className,
+  variant = "outline",
+  push,
+}: {
+  className?: string;
+  variant?: "outline" | "volt";
+  /** Share the parent's push state (so it can hide itself on the same answer). */
+  push?: ReturnType<typeof usePush>;
+}) {
+  const own = usePush();
+  const { state, busy, enable } = push ?? own;
   if (state === "loading" || state === "unsupported") return null;
   if (state === "on") {
     return (

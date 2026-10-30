@@ -20,7 +20,9 @@ import type {
   PublicStatsDTO,
   PushSubscribeBody,
   StoreDTO,
+  EmailVerifyResponse,
   UpdateMeBody,
+  UpdateMeResponse,
   UpdateWatchBody,
   UserDTO,
   WatchDTO,
@@ -32,11 +34,14 @@ export type ClientErrorCode = ApiErrorCode | "NETWORK" | "BAD_RESPONSE";
 export class ApiClientError extends Error {
   readonly code: ClientErrorCode;
   readonly status: number;
-  constructor(code: ClientErrorCode, message: string, status: number) {
+  /** From Retry-After on 429/503, when the server sent one. */
+  readonly retryAfterSec: number | null;
+  constructor(code: ClientErrorCode, message: string, status: number, retryAfterSec: number | null = null) {
     super(message);
     this.name = "ApiClientError";
     this.code = code;
     this.status = status;
+    this.retryAfterSec = retryAfterSec;
   }
 }
 
@@ -88,8 +93,10 @@ export async function request<T>(
 
   if (!res.ok) {
     const apiErr = (json as Partial<ApiError> | null)?.error;
+    const retryAfter = Number(res.headers.get("retry-after"));
+    const retryAfterSec = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null;
     if (apiErr && typeof apiErr.code === "string") {
-      throw new ApiClientError(apiErr.code, apiErr.message || "Something went wrong", res.status);
+      throw new ApiClientError(apiErr.code, apiErr.message || "Something went wrong", res.status, retryAfterSec);
     }
     const code = STATUS_FALLBACK[res.status] ?? (res.status >= 500 ? "INTERNAL" : "BAD_RESPONSE");
     throw new ApiClientError(code, `Request failed (${res.status})`, res.status);
@@ -120,7 +127,8 @@ export const api = {
     request<{ user: UserDTO }>("/api/auth/otp/verify", { method: "POST", body: { phone, code } }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   me: () => request<{ user: UserDTO | null }>("/api/me"),
-  updateMe: (body: UpdateMeBody) => request<{ user: UserDTO }>("/api/me", { method: "PATCH", body }),
+  updateMe: (body: UpdateMeBody) => request<UpdateMeResponse>("/api/me", { method: "PATCH", body }),
+  sendEmailVerification: () => request<EmailVerifyResponse>("/api/me/email/verify", { method: "POST" }),
 
   // watches
   watches: () => request<{ watches: WatchDTO[] }>("/api/watches"),

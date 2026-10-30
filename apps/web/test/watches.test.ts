@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { eq, products, sql, watches } from "@aagaya/db";
+import { and, eq, products, sql, variants, watches } from "@aagaya/db";
 import { DELETE as deleteRoute, PATCH as patchRoute } from "@/app/api/watches/[id]/route";
 import { GET as listRoute, POST as createRoute } from "@/app/api/watches/route";
 import type { UserDTO } from "@/lib/contracts";
@@ -157,6 +157,107 @@ describe("update / delete", () => {
     await db().update(watches).set({ createdAt: sql`now() - interval '1 hour'` }).where(eq(watches.id, m!.id));
     const [l] = await createWatches(db(), alice, { productId: product.id, variantIds: [variants.L!.id] });
     expect((await listWatches(db(), alice)).map((w) => w.id)).toEqual([l!.id, m!.id]);
+  });
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const setStock = (variantId: number, inStock: boolean) =>
+  db().update(variants).set({ inStock }).where(eq(variants.id, variantId));
+
+describe("watchability on update (resume / re-arm / price)", () => {
+  it("resuming or re-arming an in-stock size without a target below the price is NOT_WATCHABLE", async () => {
+    const { product, variants: v } = fixture;
+    const [w] = await createWatches(db(), alice, { productId: product.id, variantIds: [v.M!.id] });
+    await updateWatch(db(), alice, w!.id, { status: "paused" });
+    await setStock(v.M!.id, true);
+
+    expect(await codeOf(updateWatch(db(), alice, w!.id, { status: "active" }))).toBe("NOT_WATCHABLE");
+    expect(await codeOf(updateWatch(db(), alice, w!.id, { status: "active", maxPricePaise: 499_900 }))).toBe("NOT_WATCHABLE");
+    const [row] = await db().select().from(watches).where(eq(watches.id, w!.id));
+    expect(row!.status).toBe("paused");
+    expect(await watcherCount(product.id)).toBe(0);
+
+    // a target below today's ₹4,999 makes it a price-drop watch
+    expect(await updateWatch(db(), alice, w!.id, { status: "active", maxPricePaise: 399_900 })).toMatchObject({ status: "active" });
+
+    // a notified watch on a size that's back in stock: "watch again" is refused too
+    await db().update(watches).set({ status: "notified", maxPricePaise: null }).where(eq(watches.id, w!.id));
+    expect(await codeOf(updateWatch(db(), alice, w!.id, { status: "active" }))).toBe("NOT_WATCHABLE");
+    // ...but once it sells out again, it can be re-armed
+    await setStock(v.M!.id, false);
+    expect(await updateWatch(db(), alice, w!.id, { status: "active" })).toMatchObject({ status: "active" });
+    // pausing never needs the rule
+    await setStock(v.M!.id, true);
+    expect(await updateWatch(db(), alice, w!.id, { status: "paused" })).toMatchObject({ status: "paused" });
+  });
+
+  it("raising the target to at/above the price of an in-stock size is NOT_WATCHABLE", async () => {
+    const { product, variants: v } = fixture;
+    const [w] = await createWatches(db(), alice, { productId: product.id, variantIds: [v.S!.id], maxPricePaise: 399_900 });
+    expect(await codeOf(updateWatch(db(), alice, w!.id, { maxPricePaise: 500_000 }))).toBe("NOT_WATCHABLE");
+    expect(await codeOf(updateWatch(db(), alice, w!.id, { maxPricePaise: null }))).toBe("NOT_WATCHABLE");
+    expect(await updateWatch(db(), alice, w!.id, { maxPricePaise: 450_000 })).toMatchObject({ maxPricePaise: 450_000 });
+    const res = await patchRoute(
+      request(`/api/watches/${w!.id}`, { method: "PATCH", token: alice.token, body: { maxPricePaise: null } }),
+      idCtx(w!.id),
+    );
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("NOT_WATCHABLE");
+  });
+
+  /** Hold the listing's row lock (as a store check does) while it flips M in stock. */
+  async function concurrentRestock(productId: number, variantId: number, during: () => Promise<unknown>) {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const holding = new Promise<void>((r) => (locked = r));
+    const check = db().transaction(async (tx) => {
+      await tx.select({ id: products.id }).from(products).where(eq(products.id, productId)).for("update");
+      await tx.update(variants).set({ inStock: true }).where(eq(variants.id, variantId));
+      locked();
+      await gate;
+    });
+    await holding;
+    const pending = codeOf(during());
+    await sleep(150); // it must be waiting on the lock, not reading the pre-restock state
+    release();
+    await check;
+    return pending;
+  }
+
+  it("create waits for the listing lock, so it can't watch a size a concurrent check just restocked", async () => {
+    const { product, variants: v } = fixture;
+    const outcome = await concurrentRestock(product.id, v.M!.id, () =>
+      createWatches(db(), alice, { productId: product.id, variantIds: [v.M!.id] }),
+    );
+    expect(outcome).toBe("NOT_WATCHABLE");
+    expect(await db().select().from(watches)).toHaveLength(0);
+  });
+
+  it("resume waits for the listing lock too", async () => {
+    const { product, variants: v } = fixture;
+    const [w] = await createWatches(db(), alice, { productId: product.id, variantIds: [v.M!.id] });
+    await updateWatch(db(), alice, w!.id, { status: "paused" });
+    const outcome = await concurrentRestock(product.id, v.M!.id, () => updateWatch(db(), alice, w!.id, { status: "active" }));
+    expect(outcome).toBe("NOT_WATCHABLE");
+  });
+
+  it("concurrent create/pause/delete on one listing keep watcher_count exact (no deadlocks)", async () => {
+    const { product, variants: v } = fixture;
+    const [a] = await createWatches(db(), alice, { productId: product.id, variantIds: [v.M!.id] });
+    const [b] = await createWatches(db(), bob, { productId: product.id, variantIds: [v.L!.id] });
+    await Promise.all([
+      updateWatch(db(), alice, a!.id, { status: "paused" }),
+      deleteWatch(db(), bob, b!.id),
+      createWatches(db(), alice, { productId: product.id, variantIds: [v.L!.id] }),
+      createWatches(db(), bob, { productId: product.id, variantIds: [v.M!.id] }),
+      updateWatch(db(), alice, a!.id, { maxPricePaise: 100 }),
+    ]);
+    const [{ n } = { n: -1 }] = await db()
+      .select({ n: sql<number>`count(*)::int` })
+      .from(watches)
+      .where(and(eq(watches.productId, product.id), eq(watches.status, "active")));
+    expect(await watcherCount(product.id)).toBe(n);
   });
 });
 

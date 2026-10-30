@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { Bell, BellRing, CheckCheck, Inbox as InboxIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import useSWRInfinite from "swr/infinite";
 import { useSWRConfig } from "swr";
 import { toast } from "sonner";
@@ -159,7 +159,7 @@ function InboxList({ open }: { open: boolean }) {
           <button
             type="button"
             onClick={markAll}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-semibold underline-offset-4 hover:underline"
+            className="-mr-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold underline-offset-4 hover:underline"
           >
             <CheckCheck className="size-4" aria-hidden /> Mark all read
           </button>
@@ -187,26 +187,39 @@ function InboxList({ open }: { open: boolean }) {
   );
 }
 
+/**
+ * Newest in-app alert id this browser tab has already seen (or toasted). Module-level so it
+ * survives the bell remounting between the site and the demo store; undefined until the first
+ * inbox load, which only sets the baseline (an empty inbox is a baseline of 0, so the very first
+ * alert still toasts).
+ */
+let seenUpTo: number | undefined;
+
 /** Header bell: unread badge, inbox sheet, and a toast when a fresh alert lands while you browse. */
-export function NotificationBell({ className }: { className?: string }) {
+export function NotificationBell({ className, tone = "light" }: { className?: string; tone?: "light" | "dark" }) {
   const [open, setOpen] = useState(false);
   const { data } = useNotifications(true);
   const unread = data?.unreadCount ?? 0;
-  const latest = data?.notifications[0];
-  const lastSeenId = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!latest) return;
-    if (lastSeenId.current !== null && latest.id > lastSeenId.current && !latest.readAt) {
-      toast(latest.title, {
-        description: latest.body,
-        icon: <BellRing className="size-4" aria-hidden />,
-        action: latest.url ? { label: "Buy now", onClick: () => window.open(latest.url!, "_blank", "noopener") } : undefined,
-        duration: 9000,
-      });
+    if (!data) return;
+    const newestId = data.notifications[0]?.id ?? 0;
+    if (seenUpTo === undefined) {
+      seenUpTo = newestId;
+      return;
     }
-    lastSeenId.current = Math.max(lastSeenId.current ?? 0, latest.id);
-  }, [latest]);
+    const fresh = data.notifications.filter((n) => n.id > seenUpTo! && !n.readAt);
+    seenUpTo = Math.max(seenUpTo, newestId);
+    const latest = fresh[0];
+    if (!latest) return;
+    toast(latest.title, {
+      id: `alert-${latest.id}`,
+      description: fresh.length > 1 ? `${latest.body} (+${fresh.length - 1} more in your inbox)` : latest.body,
+      icon: <BellRing className="size-4" aria-hidden />,
+      action: latest.url ? { label: "Buy now", onClick: () => window.open(latest.url!, "_blank", "noopener") } : undefined,
+      duration: 10_000,
+    });
+  }, [data]);
 
   return (
     <>
@@ -214,7 +227,8 @@ export function NotificationBell({ className }: { className?: string }) {
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          "relative grid size-11 place-items-center rounded-xl border-2 border-transparent transition hover:border-ink hover:bg-card",
+          "relative grid size-11 place-items-center rounded-xl border-2 border-transparent transition",
+          tone === "dark" ? "text-paper hover:border-paper/40 hover:bg-paper/10" : "hover:border-ink hover:bg-card",
           className,
         )}
         aria-label={unread > 0 ? `Inbox, ${unread} unread` : "Inbox"}

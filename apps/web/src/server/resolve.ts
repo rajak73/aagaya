@@ -2,10 +2,10 @@ import { randomBytes } from "node:crypto";
 import {
   extractUrls,
   fetchProduct,
-  KNOWN_STORES,
   resolveProductUrl,
   StoreFetchError,
   type FetchContext,
+  type KnownStore,
   type ParsedProductUrl,
   type StoreFetchErrorKind,
 } from "@aagaya/stores";
@@ -24,10 +24,12 @@ import {
 } from "@aagaya/db";
 import { createLogger, getEnv, PRODUCT_FRESHNESS_SEC } from "@aagaya/shared";
 import type { ApiErrorCode, ProductDTO } from "@/lib/contracts";
+import { catalogStoreFor, catalogStoreNameForUrl, demandDomain, isCatalogListing, isGenericShortlink } from "./catalog";
 import { AppError } from "./errors";
 import { loadProductDTO } from "./products";
 import { enqueueFanouts } from "./queues";
 import { getRedis, redisKey } from "./redis";
+import { recordStoreDemand } from "./store-demand";
 
 const log = createLogger("web:resolve");
 
@@ -79,27 +81,69 @@ export function storeNameFromDomain(domain: string): string {
     .join(" ");
 }
 
-function storeInputFor(parsed: ParsedProductUrl): StoreInput {
-  const known = KNOWN_STORES.find((s) => s.slug === parsed.storeSlug);
-  if (known) {
-    return {
-      slug: known.slug,
-      name: known.name,
-      adapter: known.adapter,
-      domain: known.domain,
-      logoUrl: known.logoUrl ?? null,
-      accentColor: known.accentColor ?? null,
-    };
-  }
-  return { slug: parsed.storeSlug, name: storeNameFromDomain(parsed.domain), adapter: parsed.adapter, domain: parsed.domain };
+function storeInputFor(known: KnownStore): StoreInput {
+  return {
+    slug: known.slug,
+    name: known.name,
+    adapter: known.adapter,
+    domain: known.domain,
+    logoUrl: known.logoUrl ?? null,
+    accentColor: known.accentColor ?? null,
+  };
 }
 
+/** Store row for a catalog listing (callers check isCatalogListing first). */
 async function storeFor(db: Database, parsed: ParsedProductUrl): Promise<Store> {
-  // A store row may predate its slug (e.g. seeded under another slug for the same domain).
-  const [byDomain] = await db.select().from(stores).where(eq(stores.domain, parsed.domain));
-  const store = byDomain && byDomain.adapter === parsed.adapter ? byDomain : await ensureStore(db, storeInputFor(parsed));
+  let store: Store;
+  if (parsed.adapter === "demo") {
+    // Ours: one row (slug "demo") whatever host DEMO_STORE_BASE_URL currently has.
+    const [row] = await db.select().from(stores).where(eq(stores.slug, "demo"));
+    store =
+      row ??
+      (await ensureStore(db, {
+        slug: "demo",
+        name: "AaGaya Demo Store",
+        adapter: "demo",
+        domain: parsed.domain,
+        logoUrl: "/demo/logo.svg",
+        accentColor: "#c6ff3d",
+      }));
+  } else {
+    const known = catalogStoreFor(parsed);
+    if (!known) throw new AppError("UNSUPPORTED_STORE");
+    // A store row may predate its slug (e.g. seeded under another slug for the same domain).
+    const [byDomain] = await db.select().from(stores).where(eq(stores.domain, known.domain));
+    store = byDomain && byDomain.adapter === known.adapter ? byDomain : await ensureStore(db, storeInputFor(known));
+  }
   if (!store.enabled) throw new AppError("UNSUPPORTED_STORE", `We've paused support for ${store.name}`);
   return store;
+}
+
+/**
+ * Pasted text that isn't a catalog listing: a catalog store page that isn't a product is
+ * INVALID_URL with a pointer to what to copy instead; another store is UNSUPPORTED_STORE and
+ * counts as demand for it.
+ */
+async function rejectUnsupported(input: string, parsed: ParsedProductUrl | null, visitor: string | undefined): Promise<never> {
+  if (parsed) {
+    const domain = demandDomain(parsed.domain);
+    if (domain) await recordStoreDemand(domain, visitor);
+    throw new AppError("UNSUPPORTED_STORE");
+  }
+  const urls = extractUrls(input);
+  if (!urls.length) throw new AppError("INVALID_URL");
+  for (const url of urls) {
+    const store = catalogStoreNameForUrl(url);
+    if (store) {
+      const article = /^[aeiou]/i.test(store) ? "an" : "a";
+      throw new AppError("INVALID_URL", `That's ${article} ${store} page, not a product — open the product and copy its link`);
+    }
+  }
+  const candidate = urls.find((u) => !isGenericShortlink(u));
+  if (!candidate) throw new AppError("INVALID_URL", "That short link doesn't lead to a product page we can read — open it and copy the product link instead");
+  const domain = demandDomain(candidate.hostname);
+  if (domain) await recordStoreDemand(domain, visitor);
+  throw new AppError("UNSUPPORTED_STORE");
 }
 
 async function findListing(db: Database, storeId: number, externalId: string): Promise<Product | null> {
@@ -108,6 +152,23 @@ async function findListing(db: Database, storeId: number, externalId: string): P
     .from(products)
     .where(and(eq(products.storeId, storeId), eq(products.externalId, externalId)));
   return row ?? null;
+}
+
+/**
+ * Some links name a listing by a different id than the one its snapshot carries (an AJIO
+ * size-level code resolves to the colour-level listing), so the snapshot's id is remembered for
+ * the link's id and lookups follow it.
+ */
+const ALIAS_TTL_SEC = 30 * 86_400;
+const aliasKey = (storeId: number, externalId: string) => redisKey("listing-alias", storeId, externalId);
+
+async function lookupListing(db: Database, storeId: number, externalId: string): Promise<Product | null> {
+  const direct = await findListing(db, storeId, externalId);
+  if (direct) return direct;
+  const alias = await getRedis()
+    .get(aliasKey(storeId, externalId))
+    .catch(() => null);
+  return alias && alias !== externalId ? findListing(db, storeId, alias) : null;
 }
 
 const isFresh = (p: Product | null): p is Product =>
@@ -156,7 +217,7 @@ export function createResolver(deps: ResolverDeps) {
       if (await redis.set(lockKey, token, "PX", LOCK_TTL_MS, "NX")) {
         try {
           // Someone may have finished between our freshness check and taking the lock.
-          const current = await findListing(db, store.id, parsed.externalId);
+          const current = await lookupListing(db, store.id, parsed.externalId);
           if (isFresh(current)) return current.id;
 
           let snapshot;
@@ -171,6 +232,11 @@ export function createResolver(deps: ResolverDeps) {
           }
 
           const applied = await applySnapshot(db, { storeId: store.id, adapter: store.adapter, snapshot });
+          if (snapshot.externalId !== parsed.externalId) {
+            await redis
+              .set(aliasKey(store.id, parsed.externalId), snapshot.externalId, "EX", ALIAS_TTL_SEC)
+              .catch((err) => log.warn("could not record listing alias", { store: store.slug, err }));
+          }
           // A resolve can observe a restock on a listing others already watch.
           await enqueueFanouts(applied.events).catch((err) =>
             log.error("fanout enqueue failed", { productId: applied.productId, events: applied.events.map((e) => e.id), err }),
@@ -183,21 +249,24 @@ export function createResolver(deps: ResolverDeps) {
 
       // Another process is fetching this listing: wait for it, then read what it wrote.
       while ((await redis.exists(lockKey)) && Date.now() < deadline) await sleep(LOCK_POLL_MS);
-      const after = await findListing(db, store.id, parsed.externalId);
+      const after = await lookupListing(db, store.id, parsed.externalId);
       if (isFresh(after)) return after.id;
       if (Date.now() >= deadline) throw new AppError("UPSTREAM_ERROR", "Timed out waiting for the store, try again");
       // Holder died or failed: loop to pick up its recorded failure, or take the lock ourselves.
     }
   }
 
-  /** POST /api/products/resolve: pasted text -> ProductDTO, fetching the store at most once. */
-  return async function resolve(input: string): Promise<ProductDTO> {
+  /**
+   * POST /api/products/resolve: pasted text -> ProductDTO, fetching the store at most once.
+   * `visitor` (the client's rate-limit key) dedupes unsupported-store demand.
+   */
+  return async function resolve(input: string, opts: { visitor?: string } = {}): Promise<ProductDTO> {
     const { db } = deps;
     const parsed = await parseInput(input, fetchCtx());
-    if (!parsed) throw new AppError(extractUrls(input).length ? "UNSUPPORTED_STORE" : "INVALID_URL");
+    if (!parsed || !isCatalogListing(parsed)) return rejectUnsupported(input, parsed, opts.visitor);
 
     const store = await storeFor(db, parsed);
-    const existing = await findListing(db, store.id, parsed.externalId);
+    const existing = await lookupListing(db, store.id, parsed.externalId);
 
     let productId: number;
     if (isFresh(existing)) {
@@ -214,7 +283,7 @@ export function createResolver(deps: ResolverDeps) {
       } catch (err) {
         // The store failed us, but an older snapshot beats an error page.
         if (err instanceof AppError && FALLBACK_CODES.has(err.code)) {
-          const stale = existing ?? (await findListing(db, store.id, parsed.externalId));
+          const stale = existing ?? (await lookupListing(db, store.id, parsed.externalId));
           if (stale?.lastSuccessAt) productId = stale.id;
           else throw err;
         } else throw err;
@@ -232,7 +301,7 @@ export function createResolver(deps: ResolverDeps) {
 let processResolver: ReturnType<typeof createResolver> | undefined;
 
 /** The process-wide resolver (one single-flight map per process). */
-export function resolveProduct(input: string): Promise<ProductDTO> {
+export function resolveProduct(input: string, opts: { visitor?: string } = {}): Promise<ProductDTO> {
   processResolver ??= createResolver({ db: getDb() });
-  return processResolver(input);
+  return processResolver(input, opts);
 }

@@ -2,7 +2,7 @@ import { getDb } from "@aagaya/db";
 import { DemoUpdateBody } from "@/lib/contracts";
 import { getDemoProduct, updateDemoProduct } from "@/server/demo-store";
 import { AppError } from "@/server/errors";
-import { clientIp, json, readJson, route, type IdRouteContext } from "@/server/http";
+import { clientKey, json, readJson, route, type IdRouteContext } from "@/server/http";
 import { LIMITS, rateLimit } from "@/server/rate-limit";
 
 export const GET = route(async (_req, ctx: IdRouteContext) => {
@@ -13,7 +13,7 @@ export const GET = route(async (_req, ctx: IdRouteContext) => {
 
 /** Public on purpose (it's the demo), so rate-limited per IP. */
 export const PATCH = route(async (req, ctx: IdRouteContext) => {
-  await rateLimit(LIMITS.demoPatchIp, clientIp(req));
+  await rateLimit(LIMITS.demoPatchIp, clientKey(req));
   const body = await readJson(req, DemoUpdateBody);
   return json(await updateDemoProduct(getDb(), (await ctx.params).id, body));
 });

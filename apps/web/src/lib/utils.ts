@@ -26,14 +26,18 @@ export function timeAgo(iso: string | null | undefined, now: number = Date.now()
   return rtf.format(Math.round(diffSec / (86_400 * 365)), "year");
 }
 
-const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
+// Pinned to IST: the server may run in UTC, and server and browser must print the same thing
+// (hydration). Our users are in India anyway.
+const TZ = "Asia/Kolkata";
+const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: TZ });
 const dateTimeFmt = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
   month: "short",
   hour: "numeric",
   minute: "2-digit",
+  timeZone: TZ,
 });
-const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
+const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: TZ });
 
 export const formatDate = (iso: string) => dateFmt.format(new Date(iso));
 export const formatDateTime = (iso: string) => dateTimeFmt.format(new Date(iso));
@@ -53,11 +57,26 @@ export function compactNumber(n: number): string {
   return new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
-/** Only allow same-site relative redirects (?next=/dashboard), never //evil.com or absolute URLs. */
+const NEXT_BASE = "https://x.invalid";
+
+/**
+ * Only allow same-site relative redirects (?next=/dashboard). The value is parsed as a URL against
+ * a dummy origin and must stay on it, so "//evil.com", "/\\evil.com", "/\t/evil.com" (URL parsers
+ * drop tabs/newlines) and absolute URLs all fall back. Returns a normalised path+query+hash.
+ */
 export function safeNext(next: string | string[] | undefined | null, fallback = "/dashboard"): string {
   const v = Array.isArray(next) ? next[0] : next;
-  if (!v || !v.startsWith("/") || v.startsWith("//") || v.startsWith("/\\")) return fallback;
-  return v;
+  if (typeof v !== "string" || !v.startsWith("/") || v.length > 2000) return fallback;
+  // Control characters (incl. tab / CR / LF) and backslashes have no business in a path.
+  if (/[\u0000-\u001f\u007f\\]/.test(v)) return fallback;
+  let url: URL;
+  try {
+    url = new URL(v, NEXT_BASE);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== NEXT_BASE) return fallback;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /** First value of a search param. */

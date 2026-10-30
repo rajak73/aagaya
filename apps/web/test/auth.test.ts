@@ -3,11 +3,14 @@ import { createHash } from "node:crypto";
 import { eq, otpCodes, sessions, sql, users } from "@aagaya/db";
 import { OTP_MAX_ATTEMPTS, QUEUES, SESSION_COOKIE } from "@aagaya/shared";
 import { POST as logoutRoute } from "@/app/api/auth/logout/route";
+import { POST as otpRequestRoute } from "@/app/api/auth/otp/request/route";
 import { POST as verifyRoute } from "@/app/api/auth/otp/verify/route";
 import { GET as meRoute } from "@/app/api/me/route";
 import { deleteSession, getSessionUser, hashOtp, requestOtp, verifyOtp } from "@/server/auth";
 import { AppError } from "@/server/errors";
+import { clientIp, ipRateKey } from "@/server/http";
 import { getQueue } from "@/server/queues";
+import { LIMITS } from "@/server/rate-limit";
 import { db, request, resetState } from "./helpers";
 
 const PHONE = "+919812345678";
@@ -79,6 +82,90 @@ describe("OTP request", () => {
     expect(await codeOf(requestOtp(db(), { phone: PHONE, ip: null }))).toBe("RATE_LIMITED");
     // another number is unaffected
     expect(await codeOf(requestOtp(db(), { phone: "+919812345679", ip: null }))).toBeNull();
+  });
+});
+
+describe("OTP abuse limits", () => {
+  const issued = (phone: string, minutesAgo: number[]) =>
+    db()
+      .insert(otpCodes)
+      .values(
+        minutesAgo.map((m) => ({
+          phone,
+          codeHash: hashOtp("000000"),
+          createdAt: new Date(Date.now() - m * 60_000),
+          expiresAt: new Date(Date.now() - m * 60_000 + 300_000),
+        })),
+      );
+
+  it("caps a number at 10 codes per rolling day, even when spread out", async () => {
+    await issued(PHONE, [70, 140, 210, 280, 350, 420, 490, 560, 630]); // 9, none in the last hour
+    expect(await codeOf(requestOtp(db(), { phone: PHONE, ip: null }))).toBeNull(); // the 10th
+    await ageCodes(3600);
+    const err = await requestOtp(db(), { phone: PHONE, ip: null }).catch((e: AppError) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe("RATE_LIMITED");
+    expect((err as AppError).message).toMatch(/today/);
+    expect((err as AppError).retryAfterSec).toBeGreaterThan(3600);
+    // codes older than 24h don't count
+    await db().update(otpCodes).set({ createdAt: sql`created_at - interval '24 hours'` });
+    expect(await codeOf(requestOtp(db(), { phone: PHONE, ip: null }))).toBeNull();
+  });
+
+  it("a global budget stops all sends once exhausted, and says so loudly once", async () => {
+    const original = { ...LIMITS.otpGlobal };
+    // A wide window so the test can't straddle a window boundary.
+    Object.assign(LIMITS.otpGlobal, { max: 2, windowSec: 3600 });
+    try {
+      expect(await codeOf(requestOtp(db(), { phone: "+919800000221", ip: null }))).toBeNull();
+      expect(await codeOf(requestOtp(db(), { phone: "+919800000222", ip: null }))).toBeNull();
+      const err = await requestOtp(db(), { phone: "+919800000223", ip: "9.9.9.9" }).catch((e: AppError) => e);
+      expect((err as AppError).code).toBe("RATE_LIMITED");
+      expect((err as AppError).retryAfterSec).toBeLessThanOrEqual(3600);
+      expect(await codeOf(requestOtp(db(), { phone: "+919800000224", ip: null }))).toBe("RATE_LIMITED");
+      // refused requests (cooldown) don't burn budget: only sends that would go out count
+      expect(await db().select().from(otpCodes)).toHaveLength(2);
+    } finally {
+      Object.assign(LIMITS.otpGlobal, original);
+    }
+  });
+
+  it("per-IP limit uses CLIENT_IP_HEADER when set, else the right-most X-Forwarded-For; IPv6 by /64", async () => {
+    const otp = (phone: string, headers: Record<string, string>) =>
+      otpRequestRoute(request("/api/auth/otp/request", { method: "POST", body: { phone }, headers }), undefined);
+    const req = (headers: Record<string, string>) => request("/", { headers });
+
+    expect(clientIp(req({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }))).toBe("203.0.113.9");
+    expect(clientIp(req({ "x-forwarded-for": "203.0.113.9:4711" }))).toBe("203.0.113.9");
+    expect(clientIp(req({ "x-forwarded-for": "[2001:db8::1]:443" }))).toBe("2001:db8::1");
+    expect(clientIp(req({ "x-forwarded-for": "::ffff:198.51.100.7" }))).toBe("198.51.100.7");
+    expect(clientIp(req({ "x-forwarded-for": "not-an-ip" }))).toBe("unknown");
+    expect(ipRateKey("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2::/64");
+    expect(ipRateKey("2001:db8:1:2::9")).toBe("2001:db8:1:2::/64");
+    expect(ipRateKey("2001:db8::")).toBe("2001:db8:0:0::/64");
+    expect(ipRateKey("::1")).toBe("0:0:0:0::/64");
+    expect(ipRateKey("64:ff9b:1:2::1.2.3.4")).toBe("64:ff9b:1:2::/64");
+    expect(ipRateKey("203.0.113.9")).toBe("203.0.113.9");
+
+    vi.stubEnv("CLIENT_IP_HEADER", "cf-connecting-ip");
+    expect(clientIp(req({ "cf-connecting-ip": "198.51.100.1", "x-forwarded-for": "6.6.6.6" }))).toBe("198.51.100.1");
+    // header missing (request didn't come through the edge): fall back to the proxy's XFF entry
+    expect(clientIp(req({ "x-forwarded-for": "1.1.1.1, 6.6.6.6" }))).toBe("6.6.6.6");
+
+    // 20 per hour per /64: rotating through addresses in one /64 doesn't help
+    const limit = LIMITS.otpIp.max;
+    for (let i = 0; i < limit; i++) {
+      const phone = `+9198000003${String(i).padStart(2, "0")}`;
+      const res = await otp(phone, { "cf-connecting-ip": `2001:db8:aa:bb::${(i + 1).toString(16)}`, "x-forwarded-for": `7.7.7.${i}` });
+      expect(res.status).toBe(200);
+    }
+    const blocked = await otp("+919800000399", { "cf-connecting-ip": "2001:db8:aa:bb:ffff::1" });
+    expect(blocked.status).toBe(429);
+    // a different /64 is a different client
+    expect((await otp("+919800000398", { "cf-connecting-ip": "2001:db8:aa:cc::1" })).status).toBe(200);
+    // the stored IP is the real address, not the bucket
+    const [last] = await db().select().from(otpCodes).where(eq(otpCodes.phone, "+919800000398"));
+    expect(last!.ip).toBe("2001:db8:aa:cc::1");
   });
 });
 

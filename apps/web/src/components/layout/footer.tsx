@@ -2,6 +2,9 @@ import Link from "next/link";
 import { LogoMark } from "@/components/brand/logo";
 import { FooterAccountLinks } from "./footer-account";
 
+// 44px-tall tap targets (same as FooterAccountLinks; a "use client" module can't share constants with this server component).
+const footerLink = "inline-flex min-h-11 items-center text-paper/80 hover:text-volt";
+
 export function Footer() {
   return (
     <footer data-surface="dark" className="relative mt-auto overflow-hidden border-t-2 border-ink bg-ink text-paper">
@@ -18,11 +21,11 @@ export function Footer() {
           </div>
           <nav aria-label="Product">
             <p className="font-mono text-[11px] tracking-[0.18em] text-paper/50 uppercase">Product</p>
-            <ul className="mt-4 space-y-2.5 text-[15px]">
-              <li><Link className="text-paper/80 hover:text-volt" href="/#track">Track a link</Link></li>
-              <li><Link className="text-paper/80 hover:text-volt" href="/#how">How it works</Link></li>
-              <li><Link className="text-paper/80 hover:text-volt" href="/demo-store">Demo store</Link></li>
-              <li><Link className="text-paper/80 hover:text-volt" href="/#faq">FAQ</Link></li>
+            <ul className="mt-2 text-[15px]">
+              <li><Link className={footerLink} href="/#track">Track a link</Link></li>
+              <li><Link className={footerLink} href="/#how">How it works</Link></li>
+              <li><Link className={footerLink} href="/demo-store">Demo store</Link></li>
+              <li><Link className={footerLink} href="/#faq">FAQ</Link></li>
             </ul>
           </nav>
           <nav aria-label="Account">

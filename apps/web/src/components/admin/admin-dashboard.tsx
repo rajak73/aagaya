@@ -135,6 +135,8 @@ export function AdminDashboard() {
   }
 
   const { totals, checks, byStore, byChannel, topProducts, recentFailures, queues } = data;
+  // Older API builds may not send it yet.
+  const requestedStores = data.requestedStores ?? [];
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
@@ -326,6 +328,38 @@ export function AdminDashboard() {
                 <td className={cn(td, "text-right")}>
                   <CheckNow productId={f.productId} />
                 </td>
+              </tr>
+            ))
+          )}
+        </Table>
+      </Section>
+
+      <Section title="Requested stores">
+        <p className="-mt-1 mb-3 text-sm text-muted">
+          Links people pasted from stores we don&apos;t track yet — the demand signal for which store to add next.
+        </p>
+        <Table
+          caption="Unsupported stores people tried, most requested first"
+          head={
+            <tr>
+              <th className={th}>Domain</th>
+              <th className={cn(th, "text-right")}>Requests</th>
+              <th className={th}>Last requested</th>
+            </tr>
+          }
+        >
+          {requestedStores.length === 0 ? (
+            <tr>
+              <td className={cn(td, "text-muted")} colSpan={3}>
+                <SearchX className="mr-1.5 inline size-4 align-[-3px]" aria-hidden /> No requests yet.
+              </td>
+            </tr>
+          ) : (
+            requestedStores.map((r) => (
+              <tr key={r.domain}>
+                <td className={cn(td, "font-mono text-xs font-medium break-all")}>{r.domain}</td>
+                <td className={cn(td, "text-right font-bold")}>{r.requests.toLocaleString("en-IN")}</td>
+                <td className={cn(td, "whitespace-nowrap text-muted")}>{timeAgo(r.lastRequestedAt, now)}</td>
               </tr>
             ))
           )}

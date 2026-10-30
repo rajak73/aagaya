@@ -49,11 +49,22 @@ export function listWatches(db: DbOrTx, user: UserDTO): Promise<WatchDTO[]> {
   return loadWatchDTOs(db, and(eq(watches.userId, user.id), ne(watches.status, "cancelled")));
 }
 
-/** Out of stock, or a price target below what it costs now. */
+/** Out of stock (or gone from the listing), or a price target below what it costs now. */
 function isWatchable(v: Variant, listingPrice: number | null, maxPricePaise: number | null): boolean {
-  if (!v.inStock) return true;
+  if (!v.inStock || !v.isActive) return true;
   const price = v.pricePaise ?? listingPrice;
   return maxPricePaise !== null && price !== null && maxPricePaise < price;
+}
+
+function assertWatchable(v: Variant, listingPrice: number | null, maxPricePaise: number | null) {
+  if (isWatchable(v, listingPrice, maxPricePaise)) return;
+  const price = v.pricePaise ?? listingPrice;
+  throw new AppError(
+    "NOT_WATCHABLE",
+    maxPricePaise !== null && price !== null
+      ? `${v.sizeLabel} is in stock at ${formatPaise(price)}; set a target below that`
+      : `${v.sizeLabel} is in stock right now; set a target price to get a price-drop alert`,
+  );
 }
 
 /**
@@ -64,7 +75,9 @@ export async function createWatches(db: Database, user: UserDTO, body: CreateWat
   const variantIds = [...new Set(body.variantIds)];
 
   const ordered = await db.transaction(async (tx) => {
-    const [product] = await tx.select().from(products).where(eq(products.id, body.productId));
+    // Lock the listing first (lock order: products row, then variants/watches) so a concurrent
+    // check can't flip stock between our watchability check and the insert.
+    const [product] = await tx.select().from(products).where(eq(products.id, body.productId)).for("update");
     if (!product) throw new AppError("NOT_FOUND", "Product not found");
 
     const vs = await tx
@@ -81,15 +94,7 @@ export async function createWatches(db: Database, user: UserDTO, body: CreateWat
 
     for (const v of vs) {
       const maxPrice = body.maxPricePaise !== undefined ? body.maxPricePaise : (existingByVariant.get(v.id)?.maxPricePaise ?? null);
-      if (!isWatchable(v, product.pricePaise, maxPrice)) {
-        const price = v.pricePaise ?? product.pricePaise;
-        throw new AppError(
-          "NOT_WATCHABLE",
-          maxPrice !== null && price !== null
-            ? `${v.sizeLabel} is in stock at ${formatPaise(price)}; set a target below that`
-            : `${v.sizeLabel} is in stock right now; set a target price to get a price-drop alert`,
-        );
-      }
+      assertWatchable(v, product.pricePaise, maxPrice);
     }
 
     const added = variantIds.filter((id) => {
@@ -134,27 +139,36 @@ export async function createWatches(db: Database, user: UserDTO, body: CreateWat
   return ordered.map((id) => byVariant.get(id)).filter((w): w is WatchDTO => !!w);
 }
 
-/** Lock one of the caller's live watches. Someone else's (or a deleted) watch is a 404, never a 403. */
+/**
+ * Lock one of the caller's watches together with its listing, in the global lock order (products
+ * row first, then the watch). Someone else's (or a deleted) watch is a 404, never a 403.
+ */
 async function lockOwnWatch(tx: DbOrTx, user: UserDTO, id: number, opts: { includeCancelled?: boolean } = {}) {
-  const [w] = await tx
-    .select()
-    .from(watches)
-    .where(
-      and(
-        eq(watches.id, id),
-        eq(watches.userId, user.id),
-        opts.includeCancelled ? undefined : ne(watches.status, "cancelled"),
-      ),
-    )
-    .for("update");
-  if (!w) throw new AppError("NOT_FOUND", "Watch not found");
-  return w;
+  const own = (extra?: SQL) =>
+    and(eq(watches.id, id), eq(watches.userId, user.id), opts.includeCancelled ? undefined : ne(watches.status, "cancelled"), extra);
+  const [peek] = await tx.select({ productId: watches.productId }).from(watches).where(own());
+  if (!peek) throw new AppError("NOT_FOUND", "Watch not found");
+  const [product] = await tx.select().from(products).where(eq(products.id, peek.productId)).for("update");
+  const [w] = await tx.select().from(watches).where(own()).for("update");
+  if (!w || !product) throw new AppError("NOT_FOUND", "Watch not found");
+  return { watch: w, product };
 }
 
-/** PATCH /api/watches/:id: pause / resume / re-arm / change the price target. */
+/**
+ * PATCH /api/watches/:id: pause / resume / re-arm / change the price target. Arming a watch
+ * (status -> active) or changing its target re-applies the create rule: an in-stock size needs a
+ * target below today's price (NOT_WATCHABLE otherwise), so a watch never sits "active" on a size
+ * that is already buyable and would never fire.
+ */
 export async function updateWatch(db: Database, user: UserDTO, id: number, body: UpdateWatchBody): Promise<WatchDTO> {
   await db.transaction(async (tx) => {
-    const w = await lockOwnWatch(tx, user, id);
+    const { watch: w, product } = await lockOwnWatch(tx, user, id);
+    if (body.status === "active" || body.maxPricePaise !== undefined) {
+      const [v] = await tx.select().from(variants).where(eq(variants.id, w.variantId));
+      if (!v) throw new AppError("NOT_FOUND", "That size is gone from the listing");
+      const maxPrice = body.maxPricePaise !== undefined ? body.maxPricePaise : w.maxPricePaise;
+      assertWatchable(v, product.pricePaise, maxPrice);
+    }
     await tx
       .update(watches)
       .set({
@@ -173,7 +187,7 @@ export async function updateWatch(db: Database, user: UserDTO, id: number, body:
 /** DELETE /api/watches/:id: soft delete (kept for analytics). Repeating it is a no-op. */
 export async function deleteWatch(db: Database, user: UserDTO, id: number): Promise<void> {
   await db.transaction(async (tx) => {
-    const w = await lockOwnWatch(tx, user, id, { includeCancelled: true });
+    const { watch: w } = await lockOwnWatch(tx, user, id, { includeCancelled: true });
     if (w.status === "cancelled") return;
     await tx.update(watches).set({ status: "cancelled", updatedAt: sql`now()` }).where(eq(watches.id, w.id));
     await refreshWatcherCount(tx, w.productId);

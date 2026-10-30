@@ -24,6 +24,7 @@ export const ALL_QUEUE_NAMES: string[] = [
   QUEUES.fanout,
   ...NOTIFICATION_CHANNELS.filter((c) => c !== "inapp").map((c) => QUEUES.send(c)),
   QUEUES.otp,
+  QUEUES.emailVerify,
 ];
 
 const g = globalThis as unknown as { __aagayaQueues?: Map<string, Queue> };

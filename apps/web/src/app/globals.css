@@ -210,6 +210,13 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
+/* Toasts sit at the bottom; a page with a fixed bottom bar lifts them above it (phones only). */
+@media (max-width: 1023px) {
+  body:has([data-sticky-cta]) {
+    --toast-lift: 76px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

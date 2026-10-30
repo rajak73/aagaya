@@ -81,6 +81,8 @@ export const products = pgTable(
     lastCheckedAt: ts("last_checked_at"),
     lastSuccessAt: ts("last_success_at"),
     consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    /** not_found results in a row (other failure kinds reset it); drives the give-up rule. */
+    consecutiveNotFound: integer("consecutive_not_found").notNull().default(0),
     lastError: text("last_error"),
     createdAt: created(),
     updatedAt: updated(),
@@ -148,6 +150,8 @@ export const users = pgTable("users", {
   /** E.164, e.g. +919876543210 */
   phone: text("phone").unique(),
   email: text("email").unique(),
+  /** Set when the user clicks the emailed confirmation link; email alerts need it. Reset when the email changes. */
+  emailVerifiedAt: ts("email_verified_at"),
   name: text("name"),
   whatsappOptIn: boolean("whatsapp_opt_in").notNull().default(true),
   emailOptIn: boolean("email_opt_in").notNull().default(false),

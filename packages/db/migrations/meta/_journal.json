@@ -15,6 +15,13 @@
       "when": 1793385442272,
       "tag": "0001_stock_events_alerting_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793387985753,
+      "tag": "0002_failure_streaks_email_verify",
+      "breakpoints": true
     }
   ]
 }

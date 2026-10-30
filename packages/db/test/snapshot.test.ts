@@ -1,6 +1,20 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { ProductSnapshot, VariantSnapshot } from "@aagaya/stores";
-import { applySnapshot, createDb, ensureStore, products, recordCheckFailure, sql, stockEvents, variants } from "../src";
+import {
+  applySnapshot,
+  createDb,
+  ensureStore,
+  eq,
+  products,
+  reconcileWatcherCounts,
+  recordCheckFailure,
+  refreshWatcherCount,
+  sql,
+  stockEvents,
+  users,
+  variants,
+  watches,
+} from "../src";
 
 const url = process.env.DATABASE_URL!;
 if (!/_test/.test(url)) throw new Error(`refusing to run against non-test database ${url}`);
@@ -34,7 +48,7 @@ const events = async () =>
   (await db.select().from(stockEvents).orderBy(stockEvents.id)).map((e) => ({ type: e.type, variantId: e.variantId }));
 
 beforeEach(async () => {
-  await db.execute(sql`TRUNCATE stores, products, variants, stock_events RESTART IDENTITY CASCADE`);
+  await db.execute(sql`TRUNCATE stores, products, variants, stock_events, users, watches RESTART IDENTITY CASCADE`);
   storeId = (await ensureStore(db, { slug: "shop-test", name: "Shop", adapter: "shopify", domain: "shop.test" })).id;
 });
 
@@ -91,10 +105,73 @@ describe("applySnapshot", () => {
     expect((await events()).filter((e) => e.type === "restock")).toHaveLength(1);
   });
 
+  it("re-keys a size the merchant deleted and re-created, so its watchers still get the restock", async () => {
+    await apply(snap([{ ...size("UK 9", false), externalId: "old-9" }, size("UK 8", true)]));
+    const [before] = await db.select().from(variants).where(eq(variants.externalId, "old-9"));
+    const r = await apply(snap([{ ...size("UK 9", true), externalId: "new-9" }, size("UK 8", true)]));
+    expect(r.events).toEqual([{ id: expect.any(Number), type: "restock", variantId: before!.id }]);
+    const rows = await db.select().from(variants);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((v) => v.id === before!.id)).toMatchObject({ externalId: "new-9", inStock: true, restockCount: 1 });
+  });
+
+  it("skips writing sizes that didn't change", async () => {
+    await apply(snap([size("UK 8", false), size("UK 9", true)]));
+    const before = await db.select({ id: variants.id, at: variants.updatedAt }).from(variants);
+    await apply(snap([size("UK 8", false), size("UK 9", true)]));
+    const after = await db.select({ id: variants.id, at: variants.updatedAt }).from(variants);
+    expect(after).toEqual(before);
+  });
+
   it("does not consume a product id per check", async () => {
     for (let i = 0; i < 10; i++) await apply(snap([size("UK 8", i % 2 === 0)]));
     const second = await apply(snap([size("M", true)], "tee-1"));
     expect(second.productId).toBe(2);
+  });
+});
+
+describe("refreshWatcherCount", () => {
+  it("counts after taking the listing lock, so a racing fan-out can't write a stale count", async () => {
+    const { productId } = await apply(snap([size("M", true), size("L", false)]));
+    const [m, l] = await db.select().from(variants).orderBy(variants.sortOrder);
+    const [u1, u2] = await db.insert(users).values([{ phone: "+919800000001" }, { phone: "+919800000002" }]).returning();
+    const [w1] = await db.insert(watches).values({ userId: u1!.id, productId, variantId: m!.id }).returning();
+    await refreshWatcherCount(db, productId);
+
+    let fanoutChanged!: () => void;
+    let createRefreshed!: () => void;
+    const changed = new Promise<void>((r) => (fanoutChanged = r));
+    const refreshed = new Promise<void>((r) => (createRefreshed = r));
+
+    // Fan-out flips w1 to notified, then refreshes while the create below holds the listing lock.
+    const fanout = db.transaction(async (tx) => {
+      await tx.update(watches).set({ status: "notified" }).where(eq(watches.id, w1!.id));
+      fanoutChanged();
+      await refreshed;
+      await refreshWatcherCount(tx, productId);
+    });
+    const create = db.transaction(async (tx) => {
+      await changed;
+      await tx.insert(watches).values({ userId: u2!.id, productId, variantId: l!.id });
+      await refreshWatcherCount(tx, productId);
+      createRefreshed();
+      await new Promise((r) => setTimeout(r, 300)); // let the fan-out block on the lock
+    });
+    await Promise.all([fanout, create]);
+
+    const [p] = await db.select({ n: products.watcherCount }).from(products).where(eq(products.id, productId));
+    expect(p!.n).toBe(1);
+  });
+
+  it("reconcile fixes drifted counts", async () => {
+    const { productId } = await apply(snap([size("M", false)]));
+    const [m] = await db.select().from(variants);
+    const [u] = await db.insert(users).values({ phone: "+919800000003" }).returning();
+    await db.insert(watches).values({ userId: u!.id, productId, variantId: m!.id });
+    expect(await reconcileWatcherCounts(db)).toEqual([productId]);
+    const [p] = await db.select({ n: products.watcherCount }).from(products);
+    expect(p!.n).toBe(1);
+    expect(await reconcileWatcherCounts(db)).toEqual([]);
   });
 });
 
@@ -108,8 +185,29 @@ describe("recordCheckFailure", () => {
     const delay = (d: Date) => (d.getTime() - Date.now()) / 1000;
     expect(delay(net.nextCheckAt)).toBeGreaterThan(300 * 2 * 0.8);
 
-    const unsupported = await recordCheckFailure(db, { productId, adapter: "shopify", kind: "unsupported", message: "USD" });
-    expect(unsupported.status).toBe("not_found");
-    expect(delay(unsupported.nextCheckAt)).toBeGreaterThan(6 * 24 * 3600);
+    // It has been fetched before, so a non-JSON page is a transient glitch, not "unsupported".
+    const glitch = await recordCheckFailure(db, { productId, adapter: "shopify", kind: "unsupported", message: "HTML" });
+    expect(glitch.status).toBe("error");
+    expect(delay(glitch.nextCheckAt)).toBeLessThan(3600 * 1.2);
+
+    const [fresh] = await db
+      .insert(products)
+      .values({ storeId, externalId: "never-fetched", url: "https://shop.test/p/x", title: "x", watcherCount: 1 })
+      .returning();
+    const parked = await recordCheckFailure(db, { productId: fresh!.id, adapter: "shopify", kind: "unsupported", message: "USD" });
+    expect(parked.status).toBe("not_found");
+    expect(delay(parked.nextCheckAt)).toBeGreaterThan(6 * 24 * 3600);
+  });
+
+  it("gives up only after a streak of not_found, not after mixed failures", async () => {
+    const { productId } = await apply(snap([size("UK 8", false)]));
+    await db.update(products).set({ watcherCount: 3 }).where(eq(products.id, productId));
+    const delay = (d: Date) => (d.getTime() - Date.now()) / 1000;
+    for (let i = 0; i < 11; i++) await recordCheckFailure(db, { productId, adapter: "ajio", kind: "blocked", message: "akamai" });
+    const once = await recordCheckFailure(db, { productId, adapter: "ajio", kind: "not_found", message: "404" });
+    expect(delay(once.nextCheckAt)).toBeLessThan(3600 * 1.2);
+    let last = once;
+    for (let i = 0; i < 11; i++) last = await recordCheckFailure(db, { productId, adapter: "ajio", kind: "not_found", message: "404" });
+    expect(delay(last.nextCheckAt)).toBeGreaterThan(6 * 24 * 3600);
   });
 });

@@ -13,6 +13,7 @@ export const QUEUES = {
   fanout: "fanout",
   send: (channel: Exclude<NotificationChannel, "inapp">) => `send-${channel}` as const,
   otp: "otp",
+  emailVerify: "email-verify",
 } as const;
 
 export const jobIds = {
@@ -41,30 +42,45 @@ export interface OtpJobData {
   code: string;
 }
 
+/** Email-address confirmation link to send (produced by the web app, delivered by the worker). */
+export interface EmailVerifyJobData {
+  email: string;
+  /** Absolute confirmation URL containing a signed, expiring token. */
+  url: string;
+}
+
 /**
  * Job options every producer must use (plain objects so this package needn't depend on bullmq).
  * check: no BullMQ retries — failures are rescheduled via recordCheckFailure's backoff — and removed
  *        on completion so the same jobId can be queued again next cycle.
  * fanout: completed jobs are kept for a day so a duplicate add of the same event is a no-op.
+ * fanout/send: retries span ~20 / ~10 minutes to ride out a DB failover, and exhausted jobs are
+ *        removed so the worker's recovery sweep can re-add them under the same id (both are idempotent).
  */
 export const JOB_OPTIONS = {
   check: { attempts: 1, removeOnComplete: true, removeOnFail: true },
   fanout: {
-    attempts: 5,
-    backoff: { type: "exponential", delay: 2_000 },
+    attempts: 8,
+    backoff: { type: "exponential", delay: 5_000 },
     removeOnComplete: { age: 24 * 3600 },
-    removeOnFail: { age: 7 * 24 * 3600 },
+    removeOnFail: true,
   },
   send: {
-    attempts: 5,
-    backoff: { type: "exponential", delay: 5_000 },
+    attempts: 6,
+    backoff: { type: "exponential", delay: 10_000 },
     removeOnComplete: { age: 3600, count: 10_000 },
-    removeOnFail: { age: 7 * 24 * 3600 },
+    removeOnFail: true,
   },
   otp: {
     attempts: 3,
     backoff: { type: "exponential", delay: 2_000 },
     removeOnComplete: true,
     removeOnFail: { age: 3600 },
+  },
+  emailVerify: {
+    attempts: 4,
+    backoff: { type: "exponential", delay: 5_000 },
+    removeOnComplete: true,
+    removeOnFail: { age: 24 * 3600 },
   },
 } as const;

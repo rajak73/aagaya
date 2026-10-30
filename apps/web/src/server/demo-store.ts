@@ -7,7 +7,6 @@ import { enqueueCheck } from "./queues";
 
 const log = createLogger("web:demo-store");
 
-const MAX_SIZES = 20;
 const DEFAULT_RESTOCK_QTY = 3;
 
 export async function listDemoProducts(db: DbOrTx): Promise<DemoProductDTO[]> {
@@ -20,17 +19,19 @@ export async function getDemoProduct(db: DbOrTx, id: string): Promise<DemoProduc
   return row ? toDemoProductDTO(row) : null;
 }
 
-/** Sizes are merged by label: listed sizes are updated (or appended), the rest are left alone. */
+/**
+ * Sizes are merged by label: listed sizes are updated, the rest are left alone. Only existing
+ * labels are accepted (a public endpoint must not grow the listing); an unknown one is a 400.
+ */
 export function mergeSizes(current: DemoSize[], updates: NonNullable<DemoUpdateBody["sizes"]>): DemoSize[] {
   const next = current.map((s) => ({ ...s }));
   for (const u of updates) {
     const label = u.label.trim();
     const existing = next.find((s) => s.label === label);
-    const qty = !u.inStock ? 0 : (u.qty ?? (existing && existing.qty > 0 ? existing.qty : DEFAULT_RESTOCK_QTY));
-    if (existing) Object.assign(existing, { inStock: u.inStock, qty });
-    else next.push({ label, inStock: u.inStock, qty });
+    if (!existing) throw new AppError("BAD_REQUEST", `This product has no size "${label.slice(0, 20)}"`);
+    const qty = !u.inStock ? 0 : (u.qty ?? (existing.qty > 0 ? existing.qty : DEFAULT_RESTOCK_QTY));
+    Object.assign(existing, { inStock: u.inStock, qty });
   }
-  if (next.length > MAX_SIZES) throw new AppError("BAD_REQUEST", `A demo product can have at most ${MAX_SIZES} sizes`);
   return next;
 }
 

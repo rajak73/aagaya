@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, products, stores } from "@aagaya/db";
 import { jobIds, PRODUCT_FRESHNESS_SEC, QUEUES } from "@aagaya/shared";
 import { StoreFetchError, type ParsedProductUrl, type ProductSnapshot } from "@aagaya/stores";
+import { getAdminStats } from "@/server/admin";
 import { AppError } from "@/server/errors";
 import { getQueue } from "@/server/queues";
+import { getRedis, redisKey } from "@/server/redis";
+import { DEMAND_MAX_DOMAINS } from "@/server/store-demand";
 import { createResolver, storeNameFromDomain } from "@/server/resolve";
 import { db, makeStore, resetState, snapshot } from "./helpers";
 
@@ -57,14 +60,89 @@ beforeEach(async () => {
   });
 });
 
-describe("resolve: input handling", () => {
-  it("INVALID_URL when there is no link, UNSUPPORTED_STORE for other stores", async () => {
+const demand = async () => (await getAdminStats(db())).requestedStores;
+
+describe("resolve: catalog stores only", () => {
+  it("INVALID_URL when there is no link; other stores are UNSUPPORTED_STORE and recorded as demand", async () => {
     const resolve = createResolver({ db: db() });
     expect(await codeOf(resolve("these shoes are lit"))).toBe("INVALID_URL");
     expect(await codeOf(resolve("check https://www.amazon.in/dp/B0123"))).toBe("UNSUPPORTED_STORE");
+    expect(await codeOf(resolve("amazon.in/dp/B0999"))).toBe("UNSUPPORTED_STORE");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(await db().select().from(stores)).toHaveLength(0);
+    expect(await demand()).toEqual([{ domain: "amazon.in", requests: 2, lastRequestedAt: expect.any(String) }]);
+  });
+
+  it("a parseable listing on a non-catalog shop is refused before any store row or fetch", async () => {
+    mocks.resolve.mockImplementation(async () =>
+      parsed("cool-kicks", { adapter: "shopify", storeSlug: "kicksbazaar-com", domain: "kicksbazaar.com" }),
+    );
+    const resolve = createResolver({ db: db() });
+    for (let i = 0; i < 3; i++) {
+      expect(await codeOf(resolve("https://kicksbazaar.com/products/cool-kicks", { visitor: "1.1.1.1" }))).toBe("UNSUPPORTED_STORE");
+    }
+    expect(await codeOf(resolve("https://kicksbazaar.com/products/cool-kicks", { visitor: "2.2.2.2" }))).toBe("UNSUPPORTED_STORE");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(await db().select().from(stores)).toHaveLength(0);
+    expect(await db().select().from(products)).toHaveLength(0);
+    // one visitor pasting it again and again counts once (per hour)
+    const [row] = await demand();
+    expect(row).toMatchObject({ domain: "kicksbazaar.com", requests: 2 });
+    expect(Date.now() - new Date(row!.lastRequestedAt).getTime()).toBeLessThan(5_000);
+  });
+
+  it("a catalog store page that isn't a product is INVALID_URL with a pointer, not 'unsupported'", async () => {
+    const resolve = createResolver({ db: db() });
+    const err = await resolve("https://www.myntra.com/men-shoes?f=Brand%3APuma").catch((e: AppError) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe("INVALID_URL");
+    expect((err as AppError).message).toBe("That's a Myntra page, not a product — open the product and copy its link");
+    const share = await resolve("https://myntr.it/abc123").catch((e: AppError) => e);
+    expect((share as AppError).message).toMatch(/Myntra page/);
+    const demo = await resolve("http://demo.test/demo-store").catch((e: AppError) => e);
+    expect((demo as AppError).message).toBe("That's an AaGaya Demo Store page, not a product — open the product and copy its link");
+    expect(await demand()).toEqual([]);
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
+  it("generic short links, IPs and internal hosts aren't recorded as demand", async () => {
+    const resolve = createResolver({ db: db() });
+    expect(await codeOf(resolve("https://bit.ly/3xYz"))).toBe("INVALID_URL");
+    expect(await codeOf(resolve("http://10.0.0.1/products/x"))).toBe("UNSUPPORTED_STORE");
+    expect(await codeOf(resolve("http://intranet.corp/x"))).toBe("UNSUPPORTED_STORE");
+    expect(await demand()).toEqual([]);
+  });
+
+  it("demand is bounded: past 200 domains the least-requested one is dropped", async () => {
+    const resolve = createResolver({ db: db() });
+    await resolve("https://popular-shop.in/x").catch(() => {});
+    await resolve("https://popular-shop.in/y").catch(() => {});
+    for (let i = 0; i < DEMAND_MAX_DOMAINS + 5; i++) await resolve(`https://shop${i}.in/x`).catch(() => {});
+    const redis = getRedis();
+    expect(await redis.zcard(redisKey("store-demand", "count"))).toBe(DEMAND_MAX_DOMAINS);
+    expect(await redis.zcard(redisKey("store-demand", "last"))).toBe(DEMAND_MAX_DOMAINS);
+    const top = await demand();
+    expect(top[0]).toMatchObject({ domain: "popular-shop.in", requests: 2 });
+    expect(top).toHaveLength(50);
+    // the newest domain is kept; the oldest single-request ones went first
+    expect(await redis.zscore(redisKey("store-demand", "count"), `shop${DEMAND_MAX_DOMAINS + 4}.in`)).toBe("1");
+    expect(await redis.zscore(redisKey("store-demand", "count"), "shop0.in")).toBeNull();
+  });
+
+  it("follows the snapshot's listing id (AJIO size-level code -> colour-level listing)", async () => {
+    mocks.resolve.mockImplementation(async () => parsed("4600123456001"));
+    mocks.fetch.mockImplementation(async () => snapshot("4600123456", { M: false }));
+    const resolve = createResolver({ db: db() });
+    const first = await resolve("https://www.myntra.com/4600123456001");
+    const again = await createResolver({ db: db() })("https://www.myntra.com/4600123456001");
+    expect(again.id).toBe(first.id);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    const rows = await db().select().from(products);
+    expect(rows.map((r) => r.externalId)).toEqual(["4600123456"]);
+  });
+});
+
+describe("resolve: input handling", () => {
   it("creates the store from KNOWN_STORES metadata and returns a full ProductDTO", async () => {
     slowFetch(() => snapshot("1001", { "UK 8": false, "UK 7": true, "UK 9": false }, { url: "https://www.myntra.com/1001" }), 0);
     const resolve = createResolver({ db: db() });

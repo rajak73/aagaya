@@ -34,15 +34,20 @@ export async function getPublicStats(db: DbOrTx, opts: { fresh?: boolean } = {})
 }
 
 /**
- * Enabled stores, demo store last. KNOWN_STORES that haven't been seeded yet are included too,
- * so the landing page doesn't depend on when `db:seed` last ran.
+ * The stores we track (v1: catalog stores + the demo store), enabled only, demo last. KNOWN_STORES
+ * that haven't been seeded yet are included too, so the landing page doesn't depend on when
+ * `db:seed` last ran. Rows for any other store (left over from before v1 went catalog-only) are hidden.
  */
 export async function listSupportedStores(db: DbOrTx): Promise<StoreDTO[]> {
   const rows = await db.select().from(stores).orderBy(asc(stores.id));
-  const bySlug = new Set(rows.map((r) => r.slug));
-  const list: StoreDTO[] = rows.filter((r) => r.enabled).map(toStoreDTO);
+  const known = new Map(KNOWN_STORES.map((k) => [k.slug, k]));
+  const isCatalogRow = (r: (typeof rows)[number]) =>
+    r.adapter === "demo" ? r.slug === "demo" : known.get(r.slug)?.adapter === r.adapter;
+  const catalogRows = rows.filter(isCatalogRow);
+  const seeded = new Set(catalogRows.map((r) => r.slug));
+  const list: StoreDTO[] = catalogRows.filter((r) => r.enabled).map(toStoreDTO);
   for (const k of KNOWN_STORES) {
-    if (bySlug.has(k.slug)) continue;
+    if (seeded.has(k.slug)) continue;
     list.push({
       slug: k.slug,
       name: k.name,
@@ -53,11 +58,8 @@ export async function listSupportedStores(db: DbOrTx): Promise<StoreDTO[]> {
     });
   }
   const knownOrder = new Map(KNOWN_STORES.map((k, i) => [k.slug, i]));
-  const rank = (s: StoreDTO) => (s.adapter === "demo" ? 2 : knownOrder.has(s.slug) ? 0 : 1);
-  return list
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => rank(a.s) - rank(b.s) || (knownOrder.get(a.s.slug) ?? a.i) - (knownOrder.get(b.s.slug) ?? b.i))
-    .map(({ s }) => s);
+  const rank = (s: StoreDTO) => (s.adapter === "demo" ? 1 : 0);
+  return list.sort((a, b) => rank(a) - rank(b) || (knownOrder.get(a.slug) ?? 0) - (knownOrder.get(b.slug) ?? 0));
 }
 
 export function getChannelStatus(): ChannelStatusDTO {

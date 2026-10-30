@@ -1,7 +1,8 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Check, Flame } from "lucide-react";
+import { BellRing, Check, Flame } from "lucide-react";
+import type { WatchStatus } from "@aagaya/shared";
 import type { VariantDTO } from "@/lib/contracts";
 import { isSoldOut } from "@/lib/product";
 import { cn } from "@/lib/utils";
@@ -11,18 +12,22 @@ export { isSoldOut };
 /**
  * Size chips. Sold-out sizes are toggleable (watch them); in-stock sizes are shown as available,
  * and only become selectable when `inStockSelectable` (a price target below the current price).
+ * `watching` marks sizes the viewer already watches; their own watch isn't counted in "N waiting".
  */
 export function SizeGrid({
   variants,
   selected,
   onToggle,
   inStockSelectable = false,
+  watching,
   className,
 }: {
   variants: VariantDTO[];
   selected: Set<number>;
   onToggle: (v: VariantDTO) => void;
   inStockSelectable?: boolean;
+  /** variant id -> the viewer's own watch status (active / paused). */
+  watching?: ReadonlyMap<number, WatchStatus>;
   className?: string;
 }) {
   return (
@@ -31,15 +36,23 @@ export function SizeGrid({
         const soldOut = isSoldOut(v);
         const selectable = soldOut || inStockSelectable;
         const isOn = selected.has(v.id) && selectable;
-        const sub = soldOut
-          ? v.watcherCount > 0
-            ? `${v.watcherCount} waiting`
-            : v.isActive
-              ? "Sold out"
-              : "Not listed"
-          : inStockSelectable
-            ? "Price alert"
-            : "In stock";
+        const mine = watching?.get(v.id);
+        // Strangers only: the viewer's own active watch isn't "someone waiting".
+        const others = Math.max(0, v.watcherCount - (mine === "active" ? 1 : 0));
+        const youWatch = soldOut && !isOn && mine !== undefined;
+        const sub = youWatch
+          ? mine === "paused"
+            ? "Watching · paused"
+            : "You're watching"
+          : soldOut
+            ? others > 0
+              ? `${others} waiting`
+              : v.isActive
+                ? "Sold out"
+                : "Not listed"
+            : inStockSelectable
+              ? "Price alert"
+              : "In stock";
         return (
           <li key={v.id} className="relative">
             <motion.button
@@ -47,7 +60,7 @@ export function SizeGrid({
               onClick={() => selectable && onToggle(v)}
               aria-pressed={selectable ? isOn : undefined}
               aria-disabled={!selectable || undefined}
-              aria-label={`${v.sizeLabel}, ${soldOut ? "sold out" : "in stock"}${v.watcherCount ? `, ${v.watcherCount} people waiting` : ""}${isOn ? ", selected" : ""}`}
+              aria-label={`${v.sizeLabel}, ${soldOut ? "sold out" : "in stock"}${mine ? ", you're watching it" : ""}${others ? `, ${others} ${others === 1 ? "person" : "people"} waiting` : ""}${isOn ? ", selected" : ""}`}
               whileTap={selectable ? { scale: 0.9 } : undefined}
               animate={isOn ? { scale: [1, 1.1, 1], rotate: [0, -3, 0] } : { scale: 1, rotate: 0 }}
               transition={{ duration: 0.32, ease: [0.2, 0.9, 0.3, 1.3] }}
@@ -60,6 +73,7 @@ export function SizeGrid({
                     : selectable
                       ? "border-ink/25 bg-card hover:border-ink"
                       : "cursor-default border-mint/40 bg-mint-soft/50",
+                youWatch && "border-solid border-ink/60 bg-volt-soft/60",
               )}
             >
               <span className={cn("text-[17px] leading-tight font-bold tracking-tight", soldOut && !isOn && "text-ink/70")}>
@@ -68,10 +82,11 @@ export function SizeGrid({
               <span
                 className={cn(
                   "mt-1 inline-flex items-center gap-1 text-[11px] font-semibold",
-                  isOn ? "text-ink" : soldOut ? (v.watcherCount > 0 ? "text-hot-ink" : "text-muted") : "text-mint-ink",
+                  isOn || youWatch ? "text-ink" : soldOut ? (others > 0 ? "text-hot-ink" : "text-muted") : "text-mint-ink",
                 )}
               >
-                {soldOut && v.watcherCount > 0 ? <Flame className="size-3" aria-hidden /> : null}
+                {youWatch ? <BellRing className="size-3" aria-hidden /> : null}
+                {soldOut && !youWatch && others > 0 ? <Flame className="size-3" aria-hidden /> : null}
                 {!soldOut && !inStockSelectable ? <span className="size-1.5 rounded-full bg-mint" aria-hidden /> : null}
                 {sub}
               </span>

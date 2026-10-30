@@ -19,10 +19,16 @@ function formatLocal(digits: string) {
   return d.length > 5 ? `${d.slice(0, 5)} ${d.slice(5)}` : d;
 }
 
+const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+
 function otpErrorCopy(err: unknown): string {
   if (isApiError(err, "OTP_INVALID")) return "Galat code. Check WhatsApp and try again.";
-  if (isApiError(err, "OTP_EXPIRED")) return "That code expired (or too many tries). Get a fresh one below.";
-  if (isApiError(err, "RATE_LIMITED")) return "Too many attempts. Thoda ruk jao — try again in a few minutes.";
+  if (isApiError(err, "OTP_EXPIRED")) return "That code is used up — it expired or had too many wrong tries. Get a new one below.";
+  if (isApiError(err, "RATE_LIMITED")) {
+    const wait = isApiError(err) ? err.retryAfterSec : null;
+    if (wait && wait > 3600) return "Too many codes for this number today. Try again tomorrow, or use another number.";
+    return "Too many attempts. Thoda ruk jao — you can try again when the timer runs out.";
+  }
   if (isApiError(err, "NETWORK")) return "You seem to be offline. Check your connection.";
   if (isApiError(err, "BAD_REQUEST")) return "That number doesn't look right. Use a 10-digit Indian mobile number.";
   return "Something went wrong on our side. Please try again.";
@@ -48,6 +54,8 @@ export function OtpLogin({
   const [verifying, setVerifying] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [resendAt, setResendAt] = useState<number | null>(null);
+  /** The current code is burned (expired / too many tries): only a new one can help. */
+  const [expired, setExpired] = useState(false);
   const [shake, setShake] = useState(0);
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
   const left = useCountdown(resendAt);
@@ -68,10 +76,15 @@ export function OtpLogin({
       setDevCode(res.devCode ?? null);
       setResendAt(secondsFromNow(res.resendInSec));
       setCode("");
+      setExpired(false);
       setStep("code");
       requestAnimationFrame(() => boxes.current[0]?.focus());
     } catch (err) {
       setError(otpErrorCopy(err));
+      // Honest countdown: the server says exactly when another code may be requested.
+      if (isApiError(err, "RATE_LIMITED") && err.retryAfterSec && err.retryAfterSec <= 3600) {
+        setResendAt(secondsFromNow(err.retryAfterSec));
+      }
     } finally {
       setSending(false);
     }
@@ -88,7 +101,13 @@ export function OtpLogin({
       setError(otpErrorCopy(err));
       setShake((s) => s + 1);
       setCode("");
-      requestAnimationFrame(() => boxes.current[0]?.focus());
+      if (isApiError(err, "OTP_EXPIRED")) {
+        // Dead code: lock the boxes and hide it, so nobody keeps typing (or tapping) it.
+        setExpired(true);
+        setDevCode(null);
+      } else {
+        requestAnimationFrame(() => boxes.current[0]?.focus());
+      }
     } finally {
       setVerifying(false);
     }
@@ -141,8 +160,7 @@ export function OtpLogin({
               }}
               aria-invalid={error ? true : undefined}
               aria-describedby="otp-phone-help"
-              className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-lg font-semibold tracking-wide tabular-nums placeholder:font-medium placeholder:text-faint focus:outline-none"
-              style={{ outline: "none" }}
+              className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-lg font-semibold tracking-wide tabular-nums placeholder:font-medium placeholder:text-faint outline-none focus:outline-none"
               data-autofocus
             />
           </div>
@@ -174,13 +192,14 @@ export function OtpLogin({
                 setStep("phone");
                 setError(null);
                 setCode("");
+                setExpired(false);
               }}
             >
               <ArrowLeft className="size-3.5" aria-hidden /> Change
             </button>
           </p>
 
-          <fieldset className="mt-5" disabled={verifying}>
+          <fieldset className={cn("mt-5 transition-opacity", expired && "opacity-45")} disabled={verifying || expired}>
             <legend className="sr-only">6-digit code</legend>
             <div key={shake} className={cn("flex justify-between gap-1.5 sm:gap-2", shake > 0 && "animate-shake")}>
               {Array.from({ length: LEN }, (_, i) => {
@@ -227,11 +246,11 @@ export function OtpLogin({
                     }}
                     className={cn(
                       "aspect-[4/5] w-full min-w-0 rounded-2xl border-2 bg-card text-center font-mono text-[26px] font-medium text-ink caret-ink transition sm:text-3xl",
-                      "focus:-translate-y-0.5 focus:border-ink focus:shadow-hard-sm focus:outline-none",
+                      "focus:-translate-y-0.5 focus:border-ink focus:shadow-hard-sm outline-none focus:outline-none",
                       ch ? "border-ink bg-volt-soft" : active ? "border-ink/40" : "border-ink/15",
-                      error && "border-hot-ink",
+                      error && !expired && "border-hot-ink",
+                      expired && "border-dashed border-ink/25 bg-paper",
                     )}
-                    style={{ outline: "none" }}
                   />
                 );
               })}
@@ -256,26 +275,39 @@ export function OtpLogin({
             </button>
           ) : null}
 
-          <Button type="submit" variant="volt" size="lg" className="mt-4 w-full" loading={verifying} disabled={code.length !== LEN}>
-            Verify &amp; continue
-          </Button>
+          {expired ? (
+            <Button
+              variant="volt"
+              size="lg"
+              className="mt-4 w-full tabular-nums"
+              loading={sending}
+              disabled={left > 0}
+              onClick={() => void requestCode()}
+            >
+              {left > 0 ? `Send a new code in ${mmss(left)}` : "Send a new code"}
+            </Button>
+          ) : (
+            <>
+              <Button type="submit" variant="volt" size="lg" className="mt-4 w-full" loading={verifying} disabled={code.length !== LEN}>
+                Verify &amp; continue
+              </Button>
 
-          <div className="mt-4 text-center text-sm">
-            {left > 0 ? (
-              <span className="text-muted tabular-nums">
-                Resend code in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="font-semibold underline decoration-2 underline-offset-4 disabled:opacity-50"
-                onClick={() => void requestCode()}
-                disabled={sending}
-              >
-                {sending ? "Sending…" : "Didn't get it? Resend code"}
-              </button>
-            )}
-          </div>
+              <div className="mt-4 text-center text-sm">
+                {left > 0 ? (
+                  <span className="text-muted tabular-nums">Resend code in {mmss(left)}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="min-h-11 px-2 font-semibold underline decoration-2 underline-offset-4 disabled:opacity-50"
+                    onClick={() => void requestCode()}
+                    disabled={sending}
+                  >
+                    {sending ? "Sending…" : "Didn't get it? Resend code"}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </form>
       )}
     </div>

@@ -3,12 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useSWRConfig } from "swr";
 import { toast } from "sonner";
-import { BellRing, Check } from "lucide-react";
+import { BellRing, Check, LockKeyhole } from "lucide-react";
 import { keys } from "@/lib/api";
 import { Sticker } from "@/components/ui/bits";
 import { OtpLogin } from "./otp-login";
 
-export function LoginCard({ next }: { next: string }) {
+export function LoginCard({ next, reason }: { next: string; reason?: string | null }) {
   const router = useRouter();
   const { mutate } = useSWRConfig();
 
@@ -37,6 +37,14 @@ export function LoginCard({ next }: { next: string }) {
         </div>
 
         <div className="min-w-0 rounded-[32px] border-2 border-ink bg-card p-5 shadow-hard sm:p-8 sm:shadow-hard-lg">
+          {reason ? (
+            <p
+              role="status"
+              className="mb-4 flex items-center gap-2 rounded-xl border-2 border-ink bg-volt-soft px-3 py-2 text-sm font-semibold"
+            >
+              <LockKeyhole className="size-4 shrink-0" aria-hidden /> {reason}
+            </p>
+          ) : null}
           <h1 className="display text-5xl lg:text-[42px]">
             <span className="lg:hidden">Welcome back.</span>
             <span className="hidden lg:inline">Log in</span>

@@ -18,7 +18,7 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { formatPaise, maskPhone } from "@aagaya/shared";
+import { formatPaise, maskPhone, productDisplayName, type WatchStatus } from "@aagaya/shared";
 import { OtpLogin } from "@/components/auth/otp-login";
 import { PushNudgeButton, TelegramNudgeButton } from "@/components/channels/channel-controls";
 import { PasteLinkForm } from "@/components/paste-link-form";
@@ -31,7 +31,9 @@ import { api, ApiClientError, isApiError, keys } from "@/lib/api";
 import { celebrate } from "@/lib/confetti";
 import type { ProductDTO, StoreDTO, UserDTO, VariantDTO, WatchDTO } from "@/lib/contracts";
 import { hostOf, LOADING_LINES, resolveErrorCopy } from "@/lib/copy";
-import { useChannels, useMe, useNow } from "@/lib/hooks";
+import { useDevTools } from "@/lib/app-config";
+import { useChannels, useMe, useNow, useWatches } from "@/lib/hooks";
+import { sizeList, sizePhrase } from "@/lib/product";
 import { useOnLoggedIn } from "@/lib/session-client";
 import { FALLBACK_STORES } from "@/lib/stores";
 import { cn, plural, timeAgo } from "@/lib/utils";
@@ -106,7 +108,7 @@ function ResolveLoading({ url }: { url: string }) {
 
 function ResolveError({ error, url, onRetry, retrying }: { error: unknown; url: string; onRetry: () => void; retrying: boolean }) {
   const code = error instanceof ApiClientError ? error.code : "INTERNAL";
-  const copy = resolveErrorCopy(code, url);
+  const copy = resolveErrorCopy(code, url, error instanceof ApiClientError ? error.message : undefined);
   const { data } = useSWR<{ stores: StoreDTO[] }>(copy.stores ? "/api/stores" : null);
   const apiStores = data?.stores ?? [];
   const stores = apiStores.some((s) => s.adapter !== "demo")
@@ -149,7 +151,15 @@ function ResolveError({ error, url, onRetry, retrying }: { error: unknown; url: 
         {copy.repaste ? (
           <div className="mt-8">
             <p className="mb-3 text-sm font-semibold">Try another link</p>
-            <PasteLinkForm size="md" />
+            <PasteLinkForm
+              size="md"
+              onResubmit={(next) => {
+                // Same link again: a push to the URL we're on goes nowhere, so retry in place.
+                if (next.trim() !== url.trim()) return false;
+                onRetry();
+                return true;
+              }}
+            />
           </div>
         ) : null}
 
@@ -192,7 +202,8 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
   const { data: channels } = useChannels();
   const demoId = product.store.adapter === "demo" ? demoIdFromUrl(product.url) : null;
   const via = channelsFor(user);
-  const isDev = process.env.NODE_ENV !== "production";
+  const devTools = useDevTools();
+  const name = productDisplayName(product.brand, product.title);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 sm:py-14">
@@ -209,18 +220,14 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
           Done! Hum bata denge jab aa jaye.
         </h1>
         <p className="mt-4 text-lg text-ink/80">
-          We&apos;re watching{" "}
-          <b>
-            {watches.length === 1 ? watches[0].variant.sizeLabel : plural(watches.length, "size")}
-          </b>{" "}
-          of {product.brand ? `${product.brand} ` : ""}
-          {product.title}. One ping the moment it&apos;s back — then you go cop.
+          We&apos;re watching <b>{watches.length === 1 ? sizePhrase(watches[0].variant.sizeLabel) : plural(watches.length, "size")}</b> of{" "}
+          {name}. One ping the moment it&apos;s back — then you go cop.
         </p>
 
         <div className="mt-6 flex items-center gap-4 rounded-2xl border-2 border-ink bg-card p-3">
           <ProductImage src={product.imageUrl} alt="" className="size-20 shrink-0 rounded-xl border-2 border-ink" />
           <div className="min-w-0">
-            <p className="truncate font-bold">{product.title}</p>
+            <p className="line-clamp-2 font-bold">{name}</p>
             <ul className="mt-2 flex flex-wrap gap-1.5">
               {watches.map((w) => (
                 <li key={w.id} className="rounded-lg border-2 border-ink bg-volt px-2 py-0.5 text-sm font-bold">
@@ -275,7 +282,7 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
             <LinkButton href={`/demo-store/p/${demoId}`} variant="primary">
               Open store admin <ArrowRight className="size-4" aria-hidden />
             </LinkButton>
-            {isDev ? (
+            {devTools ? (
               <LinkButton href="/dev/outbox" variant="outline">
                 Watch the outbox <ArrowUpRight className="size-4" aria-hidden />
               </LinkButton>
@@ -310,6 +317,19 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
     shouldRetryOnError: false,
   });
   const product = data?.product ?? null;
+
+  // Sizes this user already watches: marked in the grid and not counted as strangers waiting.
+  const { data: mine } = useWatches(Boolean(user));
+  const watching = useMemo(() => {
+    const m = new Map<number, WatchStatus>();
+    if (!product) return m;
+    for (const w of mine?.watches ?? []) {
+      if (w.product.id === product.id && (w.status === "active" || w.status === "paused")) m.set(w.variant.id, w.status);
+    }
+    return m;
+  }, [mine, product]);
+  const ownActive = [...watching.values()].filter((st) => st === "active").length;
+  const others = product ? Math.max(0, product.watcherCount - ownActive) : 0;
 
   const [picked, setPicked] = useState<Set<number> | null>(null);
   const [priceOn, setPriceOn] = useState(false);
@@ -396,7 +416,11 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
   if (created) return <Success product={product} watches={created} />;
 
   const ctaLabel =
-    effective.length === 0 ? "Pick a size" : effective.length === 1 ? `Notify me · ${effective[0].sizeLabel}` : `Notify me · ${effective.length} sizes`;
+    effective.length === 0
+      ? "Pick a size"
+      : effective.length === 1
+        ? `Notify me · ${sizeList([effective[0].sizeLabel])}`
+        : `Notify me · ${effective.length} sizes`;
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pt-5 pb-32 sm:px-6 sm:pt-8 lg:pb-16">
@@ -418,10 +442,11 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
             <div className="absolute top-4 left-4">
               <StoreBadge store={product.store} />
             </div>
-            {product.watcherCount > 0 ? (
+            {others > 0 ? (
               <div className="absolute right-4 bottom-4">
                 <Sticker tone="ink" rotate={3}>
-                  <Users className="size-3.5" aria-hidden /> {plural(product.watcherCount, "person", "people")} watching
+                  <Users className="size-3.5" aria-hidden /> {ownActive ? plural(others, "other person", "other people") : plural(others, "person", "people")}{" "}
+                  watching
                 </Sticker>
               </div>
             ) : null}
@@ -459,8 +484,10 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
           <p className="mt-3 flex items-center gap-2 text-xs text-muted">
             <LiveDot tone="mint" />
             {product.lastCheckedAt ? `Checked ${timeAgo(product.lastCheckedAt, now)}` : "Fresh from the store"}
-            {product.watcherCount > 0 ? (
-              <span className="lg:hidden">· {plural(product.watcherCount, "person", "people")} watching</span>
+            {others > 0 ? (
+              <span className="lg:hidden">
+                · {ownActive ? plural(others, "other person", "other people") : plural(others, "person", "people")} watching
+              </span>
             ) : null}
           </p>
 
@@ -497,7 +524,18 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
               selected={selected}
               onToggle={toggle}
               inStockSelectable={priceBelowCurrent}
+              watching={watching}
             />
+            {watching.size > 0 ? (
+              <p className="mt-3 text-sm text-muted">
+                <BellRing className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
+                You&apos;re already watching{" "}
+                {sizeList(product.variants.filter((v) => watching.has(v.id)).map((v) => v.sizeLabel)).replace(/^Size/, "size")}.{" "}
+                <Link href="/dashboard" className="font-semibold text-ink underline underline-offset-4">
+                  Manage in your watchlist
+                </Link>
+              </p>
+            ) : null}
 
             {inStock.length > 0 && !allInStock ? (
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-mint/50 bg-mint-soft/60 p-3.5 pl-4">
@@ -550,8 +588,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
                         placeholder={currentPrice ? String(Math.round((currentPrice * 0.8) / 100)) : "1999"}
                         value={priceRupees}
                         onChange={(e) => setPriceRupees(e.target.value.replace(/[^\d]/g, "").slice(0, 7))}
-                        className="h-full min-w-0 flex-1 bg-transparent px-2 text-lg font-bold tabular-nums focus:outline-none"
-                        style={{ outline: "none" }}
+                        className="h-full min-w-0 flex-1 bg-transparent px-2 text-lg font-bold tabular-nums outline-none focus:outline-none"
                       />
                     </div>
                     {currentPrice ? (
@@ -609,7 +646,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
       </div>
 
       {/* mobile sticky CTA */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-ink bg-paper/95 px-4 pt-3 pb-safe backdrop-blur lg:hidden">
+      <div data-sticky-cta className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-ink bg-paper/95 px-4 pt-3 pb-safe backdrop-blur lg:hidden">
         <Button variant="volt" size="lg" className="w-full" onClick={onNotify} loading={submitting} disabled={effective.length === 0}>
           <BellRing className="size-5" aria-hidden /> {ctaLabel}
         </Button>

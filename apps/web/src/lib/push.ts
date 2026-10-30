@@ -1,6 +1,6 @@
 "use client";
 
-import { api } from "./api";
+import { api, ApiClientError } from "./api";
 
 export type PushState = "unsupported" | "needs-install" | "denied" | "off" | "on";
 
@@ -57,38 +57,93 @@ async function vapidKey(): Promise<string | null> {
   }
 }
 
+export type PushFailure = "unsupported" | "private" | "service" | "denied" | "no-key" | "failed";
+
 export class PushError extends Error {
   constructor(
-    public readonly reason: "unsupported" | "denied" | "no-key" | "failed",
+    public readonly reason: PushFailure,
     message: string,
   ) {
     super(message);
   }
 }
 
+const COPY: Record<PushFailure, string> = {
+  unsupported: "This browser can't do push notifications. Chrome, Firefox, Edge or Safari can — or use Telegram / WhatsApp alerts.",
+  private: "Push doesn't work in private / incognito windows. Open AaGaya in a normal window to turn it on.",
+  service:
+    "Your browser's push service isn't reachable (common in Brave, or phones without Google services). WhatsApp and Telegram alerts still work.",
+  denied:
+    "Notifications are blocked here: either in this site's settings (allow them, then try again) or because this is a private / incognito window.",
+  "no-key": "Push isn't configured on this server yet.",
+  failed: "Couldn't turn on browser alerts. Please try again.",
+};
+
+const fail = (reason: PushFailure) => new PushError(reason, COPY[reason]);
+
+/** Map what browsers throw while registering / subscribing to something a person can act on. */
+function classify(err: unknown, stage: "register" | "subscribe"): PushError {
+  if (err instanceof PushError) return err;
+  const name = err instanceof DOMException || err instanceof Error ? err.name : "";
+  const message = err instanceof Error ? err.message : String(err);
+  if (name === "NotAllowedError") return fail(Notification.permission === "denied" ? "denied" : "private");
+  // Firefox private windows / storage blocked: service workers are disabled ("The operation is insecure").
+  if (stage === "register" && (name === "SecurityError" || /insecure|private|disabled|not allowed/i.test(message))) {
+    return fail("private");
+  }
+  if (name === "NotSupportedError") return fail("unsupported");
+  // Chrome refusing at the push-service step because notifications are off for this profile/window.
+  if (name === "AbortError" && /permission/i.test(message)) return fail("denied");
+  // Chrome without a push service (Brave by default, de-Googled Android): AbortError "push service error".
+  if (name === "AbortError" || /push service/i.test(message)) return fail("service");
+  if (name === "InvalidStateError") return fail("private");
+  return fail("failed");
+}
+
 /** Ask permission, subscribe this browser and register it with the API. */
 export async function enablePush(): Promise<void> {
-  if (!pushSupported()) throw new PushError("unsupported", "This browser can't do push notifications.");
+  if (!pushSupported()) throw fail("unsupported");
   const key = await vapidKey();
-  if (!key) throw new PushError("no-key", "Push isn't configured on this server yet.");
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") throw new PushError("denied", "Notifications are blocked for this site.");
-  const reg = await registration();
-  let sub = await reg.pushManager.getSubscription();
-  if (!sub) {
-    // Some browsers (no push service, private windows) never settle; don't spin forever.
-    sub = await Promise.race([
-      reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) }),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new PushError("failed", "The browser's push service didn't respond. Try again, or use Chrome / Firefox / Safari.")), 15_000),
-      ),
-    ]);
+  if (!key) throw fail("no-key");
+  let permission: NotificationPermission;
+  try {
+    permission = await Notification.requestPermission();
+  } catch (err) {
+    throw classify(err, "register");
+  }
+  // Some private modes answer "denied" without ever asking.
+  if (permission !== "granted") throw fail("denied");
+  let reg: ServiceWorkerRegistration;
+  try {
+    reg = await registration();
+  } catch (err) {
+    throw classify(err, "register");
+  }
+  let sub: PushSubscription | null;
+  try {
+    sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      // Some browsers (no push service, private windows) never settle; don't spin forever.
+      sub = await Promise.race([
+        reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(key) }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(fail("service")), 15_000)),
+      ]);
+    }
+  } catch (err) {
+    throw classify(err, "subscribe");
   }
   const json = sub.toJSON();
-  if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-    throw new PushError("failed", "The browser returned an incomplete subscription.");
+  if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw fail("failed");
+  try {
+    await api.pushSubscribe({ endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } });
+  } catch (err) {
+    // Our server refused this push service (not one we deliver to): say so instead of "try again".
+    if (err instanceof ApiClientError && err.code === "BAD_REQUEST") {
+      await sub.unsubscribe().catch(() => {});
+      throw fail("service");
+    }
+    throw err;
   }
-  await api.pushSubscribe({ endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } });
 }
 
 export async function disablePush(): Promise<void> {

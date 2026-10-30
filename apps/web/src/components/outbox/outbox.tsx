@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import {
   ArrowUpRight,
   BellRing,
   CheckCheck,
   ChevronLeft,
+  ChevronRight,
   Inbox,
   Mail,
   MessageCircle,
@@ -258,6 +259,78 @@ function OutboxRow({ n, now, isNew }: { n: OutboxItemDTO; now: number; isNew: bo
   );
 }
 
+/** Filter chips. On narrow screens they scroll sideways; edge fades show there's more. */
+function ChannelChips({
+  filter,
+  setFilter,
+  counts,
+}: {
+  filter: NotificationChannel | "all";
+  setFilter: (f: NotificationChannel | "all") => void;
+  counts: Record<string, number>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  }, []);
+  useEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+
+  return (
+    <div className="relative -mx-4 mt-8 sm:mx-0">
+      <div
+        ref={ref}
+        onScroll={measure}
+        className="no-scrollbar flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1 sm:px-0"
+        role="tablist"
+        aria-label="Filter by channel"
+      >
+        {CHANNELS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={filter === id}
+            onClick={(e) => {
+              setFilter(id);
+              e.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+            }}
+            className={cn(
+              "inline-flex h-11 shrink-0 snap-start items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-semibold transition",
+              filter === id ? "border-ink bg-ink text-paper" : "border-ink/15 bg-card hover:border-ink",
+            )}
+          >
+            <Icon className="size-4" aria-hidden /> {label}
+            <span className={cn("font-mono text-xs", filter === id ? "text-volt" : "text-muted")}>{counts[id] ?? 0}</span>
+          </button>
+        ))}
+      </div>
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-paper to-transparent transition-opacity",
+          edges.left ? "opacity-100" : "opacity-0",
+        )}
+      />
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end bg-gradient-to-l from-paper via-paper/80 to-transparent pr-1 transition-opacity",
+          edges.right ? "opacity-100" : "opacity-0",
+        )}
+      >
+        <ChevronRight className="size-4 text-muted" />
+      </span>
+    </div>
+  );
+}
+
 export function Outbox() {
   const now = useNow(5000);
   const [paused, setPaused] = useState(false);
@@ -307,30 +380,13 @@ export function Outbox() {
         </div>
       </div>
 
-      <div className="no-scrollbar -mx-4 mt-8 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="tablist" aria-label="Filter by channel">
-        {CHANNELS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={filter === id}
-            onClick={() => setFilter(id)}
-            className={cn(
-              "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-semibold transition",
-              filter === id ? "border-ink bg-ink text-paper" : "border-ink/15 bg-card hover:border-ink",
-            )}
-          >
-            <Icon className="size-4" aria-hidden /> {label}
-            <span className={cn("font-mono text-xs", filter === id ? "text-volt" : "text-muted")}>{counts[id] ?? 0}</span>
-          </button>
-        ))}
-      </div>
+      <ChannelChips filter={filter} setFilter={setFilter} counts={counts} />
 
       <div className="mt-6">
         {notAvailable ? (
           <div className="rounded-[28px] border-2 border-ink bg-card p-8 text-center">
             <p className="display text-4xl">Outbox is dev-only</p>
-            <p className="mt-2 text-muted">This server runs in production mode, so messages are really delivered and there&apos;s no outbox to show.</p>
+            <p className="mt-2 text-muted">Dev tools are off on this server, so there&apos;s no outbox to show.</p>
           </div>
         ) : isLoading ? (
           <ul className="space-y-4" aria-busy>

@@ -24,25 +24,44 @@ export const LIMITS = {
   demoPatchIp: { name: "demo-patch-ip", max: 60, windowSec: 60 },
   redirectIp: { name: "redirect-ip", max: 120, windowSec: 60 },
   telegramLinkUser: { name: "tg-link-user", max: 10, windowSec: 3600 },
+  /** Confirmation emails (address change + resends) per user. */
+  emailVerifyUser: { name: "email-verify-user", max: 3, windowSec: 3600 },
+  /** Every OTP we send costs money (WhatsApp template); a hard ceiling against SMS-pumping fraud. */
+  otpGlobal: { name: "otp-global", max: 300, windowSec: 60 },
 } satisfies Record<string, Limit>;
+
+export interface LimitHit {
+  /** Requests in the current window, including this one. */
+  count: number;
+  exceeded: boolean;
+  retryAfterSec: number;
+}
+
+/** Count one request against a fixed-window limit (no throw). Redis errors propagate. */
+export async function hitLimit(limit: Limit, id: string): Promise<LimitHit> {
+  const windowMs = limit.windowSec * 1000;
+  const now = Date.now();
+  const window = Math.floor(now / windowMs);
+  const count = Number(await getRedis().eval(INCR_SCRIPT, 1, redisKey("rl", limit.name, id, window), windowMs));
+  return { count, exceeded: count > limit.max, retryAfterSec: ((window + 1) * windowMs - now) / 1000 };
+}
 
 /**
  * Fixed-window counter in Redis. Throws RATE_LIMITED (with Retry-After) once `max` is exceeded.
  * failOpen: on Redis errors let the request through (for paths where availability beats limits).
  */
-export async function rateLimit(limit: Limit, id: string, opts: { failOpen?: boolean } = {}): Promise<void> {
-  const windowMs = limit.windowSec * 1000;
-  const now = Date.now();
-  const window = Math.floor(now / windowMs);
-  let count: number;
+export async function rateLimit(
+  limit: Limit,
+  id: string,
+  opts: { failOpen?: boolean; message?: string } = {},
+): Promise<void> {
+  let hit: LimitHit;
   try {
-    count = Number(await getRedis().eval(INCR_SCRIPT, 1, redisKey("rl", limit.name, id, window), windowMs));
+    hit = await hitLimit(limit, id);
   } catch (err) {
     if (!opts.failOpen) throw err;
     log.warn("rate limit unavailable, failing open", { limit: limit.name, err });
     return;
   }
-  if (count > limit.max) {
-    throw new AppError("RATE_LIMITED", undefined, { retryAfterSec: ((window + 1) * windowMs - now) / 1000 });
-  }
+  if (hit.exceeded) throw new AppError("RATE_LIMITED", opts.message, { retryAfterSec: hit.retryAfterSec });
 }

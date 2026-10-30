@@ -8,13 +8,13 @@ import { ArrowUpRight, Heart, IndianRupee, ShoppingBag, Truck, Wrench } from "lu
 import { discountPercent, formatPaise } from "@aagaya/shared";
 import { api, keys } from "@/lib/api";
 import type { DemoProductDTO, DemoSizeDTO } from "@/lib/contracts";
+import { useDevTools } from "@/lib/app-config";
 import { cn, trackHref } from "@/lib/utils";
 import { LogoMark } from "@/components/brand/logo";
 import { Switch } from "@/components/ui/switch";
 
-const isDev = process.env.NODE_ENV !== "production";
-
 function AdminPanel({ product, onChange }: { product: DemoProductDTO; onChange: (p: DemoProductDTO) => void }) {
+  const isDev = useDevTools();
   const [busy, setBusy] = useState<string | null>(null);
   const [price, setPrice] = useState<string | null>(null);
   const priceValue = price ?? String(Math.round(product.pricePaise / 100));
@@ -127,8 +127,7 @@ function AdminPanel({ product, onChange }: { product: DemoProductDTO; onChange: 
                 min={1}
                 value={priceValue}
                 onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ""))}
-                className="h-full min-w-0 flex-1 bg-transparent px-2 font-bold tabular-nums focus:outline-none"
-                style={{ outline: "none" }}
+                className="h-full min-w-0 flex-1 bg-transparent px-2 font-bold tabular-nums outline-none focus:outline-none"
               />
             </div>
           </div>
@@ -166,10 +165,24 @@ export function DemoProduct({ initial }: { initial: DemoProductDTO }) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-5 pb-16 sm:px-6 sm:pt-8">
-      <nav aria-label="Breadcrumb" className="text-sm text-black/50">
-        <Link href="/demo-store" className="hover:text-black">Home</Link> <span aria-hidden>/</span>{" "}
-        <Link href="/demo-store" className="hover:text-black">{product.brand}</Link> <span aria-hidden>/</span>{" "}
-        <span className="text-black/80">{product.title}</span>
+      <nav aria-label="Breadcrumb" className="-my-2 text-sm text-black/50">
+        <ol className="flex min-w-0 items-center gap-1.5">
+          <li>
+            <Link href="/demo-store" className="inline-flex min-h-11 items-center hover:text-black">
+              Home
+            </Link>
+          </li>
+          <li aria-hidden>/</li>
+          <li>
+            <Link href="/demo-store#shop" className="inline-flex min-h-11 items-center whitespace-nowrap hover:text-black">
+              {product.brand}
+            </Link>
+          </li>
+          <li aria-hidden>/</li>
+          <li className="min-w-0 truncate text-black/80" aria-current="page">
+            {product.title}
+          </li>
+        </ol>
       </nav>
 
       <div className="mt-5 grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-12">

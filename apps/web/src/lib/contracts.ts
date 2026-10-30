@@ -20,7 +20,8 @@
  *   POST   /api/auth/otp/verify             OtpVerifyBody -> { user: UserDTO }            sets the session cookie
  *   POST   /api/auth/logout                 -> { ok: true }
  *   GET    /api/me                          -> { user: UserDTO | null }                   never 401
- *   PATCH  /api/me                  [auth]  UpdateMeBody -> { user: UserDTO }            changing email clears verification
+ *   PATCH  /api/me                  [auth]  UpdateMeBody -> UpdateMeResponse             changing email clears verification
+ *                                                                                         and emails a confirmation link
  *   POST   /api/me/email/verify     [auth]  -> EmailVerifyResponse                       emails a confirmation link (rate-limited)
  *   GET    /api/me/email/confirm?token=     302 -> /dashboard/settings?email=verified|invalid
  *
@@ -201,6 +202,12 @@ export interface ChannelStatusDTO {
   email: boolean;
   webpush: boolean;
   telegramBotUsername: string | null;
+}
+
+export interface UpdateMeResponse {
+  user: UserDTO;
+  /** Only when the email changed, outside production, with email not configured: the confirmation link. */
+  devVerifyUrl?: string;
 }
 
 export interface EmailVerifyResponse {

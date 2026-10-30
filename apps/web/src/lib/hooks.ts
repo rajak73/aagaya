@@ -1,7 +1,7 @@
 "use client";
 
 import useSWR from "swr";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { keys } from "./api";
 import type { ChannelStatusDTO, NotificationsPageDTO, UserDTO, WatchDTO } from "./contracts";
 
@@ -17,12 +17,67 @@ export function useChannels() {
   return useSWR<ChannelStatusDTO>(keys.channels, { revalidateOnFocus: false });
 }
 
+/**
+ * Live data polls every few seconds while the tab is visible, so an alert shows up (toast, bell,
+ * card state) within seconds of a restock. SWR pauses polling in hidden tabs and revalidates on
+ * focus, so background tabs cost nothing.
+ */
+export const LIVE_POLL_MS = 6_000;
+const live = { refreshInterval: LIVE_POLL_MS, refreshWhenHidden: false, refreshWhenOffline: false, dedupingInterval: 2_000 };
+
 export function useWatches(enabled = true) {
-  return useSWR<{ watches: WatchDTO[] }>(enabled ? keys.watches : null, { refreshInterval: 30_000 });
+  return useSWR<{ watches: WatchDTO[] }>(enabled ? keys.watches : null, live);
 }
 
 export function useNotifications(enabled = true) {
-  return useSWR<NotificationsPageDTO>(enabled ? keys.notifications : null, { refreshInterval: 30_000 });
+  return useSWR<NotificationsPageDTO>(enabled ? keys.notifications : null, live);
+}
+
+const flagMemory = new Map<string, boolean>();
+const flagListeners = new Set<() => void>();
+function subscribeFlags(cb: () => void) {
+  flagListeners.add(cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    flagListeners.delete(cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+function readFlag(key: string): boolean {
+  const remembered = flagMemory.get(key);
+  if (remembered !== undefined) return remembered;
+  try {
+    return window.localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A boolean remembered in localStorage (e.g. a dismissed banner). Storage can be missing or throw
+ * (private mode, blocked site data), so every access is guarded and an in-memory value covers this
+ * visit. Undefined during SSR/hydration, so callers can avoid a flash of the wrong state.
+ */
+export function useStoredFlag(key: string): [boolean | undefined, (v: boolean) => void] {
+  const value = useSyncExternalStore(
+    subscribeFlags,
+    () => readFlag(key),
+    () => undefined,
+  );
+  const set = useCallback(
+    (v: boolean) => {
+      flagMemory.set(key, v);
+      try {
+        if (v) window.localStorage.setItem(key, "1");
+        else window.localStorage.removeItem(key);
+      } catch {
+        // storage unavailable: the in-memory value still applies for this visit
+      }
+      flagListeners.forEach((l) => l());
+    },
+    [key],
+  );
+  return [value, set];
 }
 
 const reducedQuery = "(prefers-reduced-motion: reduce)";

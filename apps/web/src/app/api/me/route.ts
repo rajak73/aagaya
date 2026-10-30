@@ -10,5 +10,5 @@ export const GET = route(async (req) => json({ user: await getRequestUser(req) }
 export const PATCH = route(async (req) => {
   const user = await requireUser(req);
   const body = await readJson(req, UpdateMeBody);
-  return json({ user: await updateMe(getDb(), user, body) });
+  return json(await updateMe(getDb(), user, body));
 });

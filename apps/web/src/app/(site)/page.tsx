@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, BellRing, Mail, MessageCircle, Plus, Send, Smartphone } from "lucide-react";
+import { hasLiveCounters } from "@/components/landing/counter-rules";
 import { Counters } from "@/components/landing/counters";
 import { PhoneMockup } from "@/components/landing/phone-mockup";
 import { PasteLinkForm } from "@/components/paste-link-form";
@@ -8,6 +9,7 @@ import { LinkButton } from "@/components/ui/button";
 import { ADAPTER_LABEL, FALLBACK_STORES, isNeutralAccent, storeColors, storeInitials } from "@/lib/stores";
 import { demoProductUrl } from "@/lib/demo";
 import { safely } from "@/lib/safe";
+import { devToolsEnabled } from "@/server/config";
 import { getPublicStats, listSupportedStores } from "@/server/data";
 
 const CHIP_COLORS = ["#c6ff3d", "#ff5a36", "#2aabee", "#ffb547", "#121210", "#16b26a"];
@@ -31,7 +33,7 @@ const FAQ = [
   },
   {
     q: "Which stores work?",
-    a: "Myntra, AJIO and sneaker stores that run on Shopify (most Indian sneaker boutiques do). Paste any product link — if we can't track that store yet, we'll tell you straight away instead of pretending.",
+    a: "Myntra, AJIO and the sneaker & streetwear stores listed above. Paste a link from anywhere else and we'll tell you straight away instead of pretending — and count it as a vote for adding that store next.",
   },
   {
     q: "How fast are the alerts?",
@@ -114,6 +116,8 @@ export default async function HomePage() {
   ];
   const boutiques = allStores.filter((s) => s.adapter === "shopify");
   const demoUrl = demoProductUrl();
+  const realStoreCount = allStores.filter((s) => s.adapter !== "demo").length;
+  const live = hasLiveCounters(stats);
 
   return (
     <>
@@ -284,7 +288,7 @@ export default async function HomePage() {
               </ul>
             </div>
           ) : null}
-          <p className="mt-6 text-sm text-muted">More stores are on the way. Paste any link — we&apos;ll tell you honestly if we can&apos;t track it yet.</p>
+          <p className="mt-6 text-sm text-muted">More stores are on the way. Paste any link — we&apos;ll tell you honestly if we can&apos;t track it yet, and every request counts as a vote.</p>
         </div>
       </section>
 
@@ -294,14 +298,14 @@ export default async function HomePage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-paper/60 uppercase">
-                <LiveDot /> Live from our servers
+                <LiveDot /> {live ? "Live from our servers" : "How the radar works"}
               </p>
               <h2 className="display mt-3 text-5xl text-paper sm:text-6xl">The restock radar</h2>
             </div>
             <p className="max-w-sm text-paper/65">One check per listing serves every watcher of every size — so the more of us watch, the faster everyone hears.</p>
           </div>
           <div className="mt-10">
-            <Counters stats={stats} />
+            <Counters stats={stats} storeCount={realStoreCount} />
           </div>
         </div>
       </section>
@@ -321,7 +325,7 @@ export default async function HomePage() {
                 <LinkButton href="/demo-store" variant="primary" size="lg">
                   Open the demo store <ArrowRight className="size-5" aria-hidden />
                 </LinkButton>
-                {process.env.NODE_ENV !== "production" ? (
+                {devToolsEnabled() ? (
                   <LinkButton href="/dev/outbox" variant="outline" size="lg">
                     See the outbox <ArrowUpRight className="size-5" aria-hidden />
                   </LinkButton>

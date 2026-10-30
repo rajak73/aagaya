@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { AnimatePresence } from "motion/react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 import { toast } from "sonner";
 import { BellRing, CheckCheck, Plus, RefreshCw, Settings, Sparkles, X } from "lucide-react";
 import { api, isApiError } from "@/lib/api";
 import type { UpdateWatchBody, WatchDTO } from "@/lib/contracts";
-import { useMe, useNotifications, useNow, useWatches } from "@/lib/hooks";
+import { productDisplayName } from "@aagaya/shared";
+import { useMe, useNotifications, useNow, useStoredFlag, useWatches } from "@/lib/hooks";
+import { sizePhrase, sizePhraseStart } from "@/lib/product";
 import { plural } from "@/lib/utils";
-import { PushNudgeButton } from "@/components/channels/channel-controls";
+import { PushNudgeButton, usePush } from "@/components/channels/channel-controls";
 import { InboxItem } from "@/components/inbox";
 import { PasteLinkForm } from "@/components/paste-link-form";
 import { SectionLabel, Skeleton } from "@/components/ui/bits";
@@ -108,7 +110,7 @@ function InboxPanel() {
           ) : null}
         </h2>
         {data?.unreadCount ? (
-          <button type="button" onClick={markAll} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-semibold hover:bg-paper">
+          <button type="button" onClick={markAll} className="-mr-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 text-sm font-semibold hover:bg-paper">
             <CheckCheck className="size-4" aria-hidden /> Mark read
           </button>
         ) : null}
@@ -142,14 +144,21 @@ function InboxPanel() {
   );
 }
 
+/** How long "Undo" is offered; the delete is only sent once this passes. */
+const UNDO_MS = 6_000;
+
 export function Dashboard({ demoUrl }: { demoUrl: string }) {
   const { user } = useMe();
   const { data, error, isLoading, mutate } = useWatches(true);
   const now = useNow();
+  const push = usePush();
   const [adding, setAdding] = useState(false);
-  const [nudgeHidden, setNudgeHidden] = useState(false);
+  const [nudgeDismissed, setNudgeDismissed] = useStoredFlag("aagaya:push-nudge-dismissed");
+  // Deletes wait for the undo window to pass; until then the card is only hidden.
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set());
+  const pendingDeletes = useRef(new Map<number, { cancelled: boolean }>());
 
-  const watches = data?.watches ?? [];
+  const watches = (data?.watches ?? []).filter((w) => !hidden.has(w.id));
   const notified = watches.filter((w) => w.status === "notified");
   const active = watches.filter((w) => w.status === "active");
   const paused = watches.filter((w) => w.status === "paused");
@@ -157,6 +166,8 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
   const patchLocal = (id: number, patch: Partial<WatchDTO>) => (cur?: WatchesData): WatchesData => ({
     watches: (cur?.watches ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)),
   });
+
+  const buy = (w: WatchDTO) => window.open(w.product.buyUrl, "_blank", "noopener");
 
   const update = async (w: WatchDTO, body: UpdateWatchBody, okMsg: string) => {
     try {
@@ -174,9 +185,12 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
       toast(okMsg);
     } catch (err) {
       if (isApiError(err, "NOT_WATCHABLE")) {
-        toast("That size is in stock right now!", {
-          description: "Nothing to wait for — go buy it.",
-          action: { label: "Buy now", onClick: () => window.open(w.product.buyUrl, "_blank", "noopener") },
+        // Nothing to wait for: the size is buyable right now. Refresh so the card shows that too.
+        void mutate();
+        toast(`${sizePhraseStart(w.variant.sizeLabel)} is in stock right now — grab it`, {
+          description: "No point waiting on a size you can buy. If it sells out again, you can watch it again then.",
+          action: { label: "Buy now", onClick: () => buy(w) },
+          duration: 9000,
         });
       } else {
         toast.error("Couldn't update that watch. Try again?");
@@ -184,46 +198,83 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
     }
   };
 
-  const remove = async (w: WatchDTO) => {
-    try {
-      await mutate(
-        async (cur) => {
-          await api.deleteWatch(w.id);
-          return { watches: (cur?.watches ?? []).filter((x) => x.id !== w.id) };
+  const commitDelete = useCallback(
+    async (w: WatchDTO) => {
+      const entry = pendingDeletes.current.get(w.id);
+      if (!entry || entry.cancelled) return;
+      pendingDeletes.current.delete(w.id);
+      try {
+        await api.deleteWatch(w.id);
+        await mutate((cur) => ({ watches: (cur?.watches ?? []).filter((x) => x.id !== w.id) }), { revalidate: false });
+      } catch {
+        toast.error("Couldn't remove that watch. Try again?");
+      } finally {
+        setHidden((h) => {
+          const next = new Set(h);
+          next.delete(w.id);
+          return next;
+        });
+      }
+    },
+    [mutate],
+  );
+
+  const remove = (w: WatchDTO) => {
+    if (pendingDeletes.current.has(w.id)) return;
+    const entry = { cancelled: false };
+    pendingDeletes.current.set(w.id, entry);
+    setHidden((h) => new Set(h).add(w.id));
+    const commit = () => void commitDelete(w);
+    toast(`Stopped watching ${sizePhrase(w.variant.sizeLabel)}`, {
+      description: productDisplayName(w.product.brand, w.product.title),
+      duration: UNDO_MS,
+      onAutoClose: commit,
+      onDismiss: commit,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          // Nothing was sent yet, so undo restores the watch exactly as it was (status, price, history).
+          entry.cancelled = true;
+          pendingDeletes.current.delete(w.id);
+          setHidden((h) => {
+            const next = new Set(h);
+            next.delete(w.id);
+            return next;
+          });
         },
-        {
-          optimisticData: (cur) => ({ watches: (cur?.watches ?? []).filter((x) => x.id !== w.id) }),
-          rollbackOnError: true,
-          revalidate: false,
-        },
-      );
-      toast(`Stopped watching ${w.variant.sizeLabel}`, {
-        description: w.product.title,
-        action: {
-          label: "Undo",
-          onClick: () => {
-            api
-              .createWatches({ productId: w.product.id, variantIds: [w.variant.id], maxPricePaise: w.maxPricePaise })
-              .then(() => mutate())
-              .catch((err) =>
-                toast.error(isApiError(err, "NOT_WATCHABLE") ? "It's in stock now, so there's nothing to watch." : "Couldn't undo. Track it again from the product page."),
-              );
-          },
-        },
-      });
-    } catch {
-      toast.error("Couldn't remove that watch. Try again?");
-    }
+      },
+    });
   };
 
+  // Leaving the page (or closing the tab) inside the undo window still deletes.
+  useEffect(() => {
+    const pending = pendingDeletes.current;
+    const flush = () => {
+      for (const [id, entry] of pending) {
+        if (entry.cancelled) continue;
+        void fetch(`/api/watches/${id}`, { method: "DELETE", keepalive: true, credentials: "same-origin" }).catch(() => {});
+      }
+      pending.clear();
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+
   const handlers = {
-    onPause: (w: WatchDTO) => update(w, { status: "paused" }, `Paused ${w.variant.sizeLabel} — no alerts till you resume`),
-    onResume: (w: WatchDTO) => update(w, { status: "active" }, `Back on it 👀 Watching ${w.variant.sizeLabel}`),
-    onRearm: (w: WatchDTO) => update(w, { status: "active" }, `Watching ${w.variant.sizeLabel} again — we'll ping on the next restock`),
+    onPause: (w: WatchDTO) => update(w, { status: "paused" }, `Paused ${sizePhrase(w.variant.sizeLabel)} — no alerts till you resume`),
+    onResume: (w: WatchDTO) => update(w, { status: "active" }, `Back on it 👀 Watching ${sizePhrase(w.variant.sizeLabel)}`),
+    onRearm: (w: WatchDTO) =>
+      update(w, { status: "active" }, `Watching ${sizePhrase(w.variant.sizeLabel)} again — we'll ping on the next restock`),
     onDelete: remove,
   };
 
-  const needsNudge = user && user.pushSubscriptions === 0 && !user.telegramLinked && !nudgeHidden && watches.length > 0;
+  // Push nudge: only where push can actually be turned on, and gone for good once dismissed.
+  const pushCanHelp = push.state === "off" || push.state === "needs-install";
+  const needsNudge =
+    user && user.pushSubscriptions === 0 && !user.telegramLinked && nudgeDismissed === false && pushCanHelp && watches.length > 0;
   const firstName = user?.name?.trim().split(/\s+/)[0];
 
   return (
@@ -234,7 +285,9 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
           <h1 className="display mt-2 text-6xl sm:text-7xl">Your watchlist</h1>
           {watches.length > 0 ? (
             <p className="mt-3 flex flex-wrap gap-2 text-sm">
-              <span className="rounded-full border-2 border-ink bg-card px-2.5 py-0.5 font-semibold">{active.length} waiting</span>
+              {active.length ? (
+                <span className="rounded-full border-2 border-ink bg-card px-2.5 py-0.5 font-semibold">{active.length} waiting</span>
+              ) : null}
               {notified.length ? (
                 <span className="rounded-full border-2 border-ink bg-volt px-2.5 py-0.5 font-semibold">{notified.length} aa gaya</span>
               ) : null}
@@ -272,8 +325,13 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
             <p className="text-sm text-paper/70">Add browser push as a backup to WhatsApp so you never miss the ping.</p>
           </div>
           <div className="flex items-center gap-2">
-            <PushNudgeButton variant="volt" />
-            <button type="button" onClick={() => setNudgeHidden(true)} className="grid size-10 place-items-center rounded-xl text-paper/60 hover:text-paper" aria-label="Dismiss">
+            <PushNudgeButton variant="volt" push={push} />
+            <button
+              type="button"
+              onClick={() => setNudgeDismissed(true)}
+              className="-mr-1.5 grid size-11 shrink-0 place-items-center rounded-xl text-paper/60 hover:bg-paper/10 hover:text-paper"
+              aria-label="Dismiss"
+            >
               <X className="size-5" aria-hidden />
             </button>
           </div>
@@ -310,7 +368,7 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
             <EmptyWatchlist demoUrl={demoUrl} />
           ) : (
             <>
-              <Group id="g-notified" title="Aa gaya! 🎉" hint="Your size is back — go go go" items={notified.length}>
+              <Group id="g-notified" title="Aa gaya! 🎉" hint="Alerts we've sent — here's where each size stands now" items={notified.length}>
                 <AnimatePresence mode="popLayout">
                   {notified.map((w) => (
                     <WatchCard key={w.id} w={w} now={now} {...handlers} />

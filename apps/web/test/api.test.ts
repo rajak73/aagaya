@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoProducts, eq, products, pushSubscriptions, sql, stockEvents, users } from "@aagaya/db";
 import { jobIds, QUEUES } from "@aagaya/shared";
+import { POST as adminCheckRoute } from "@/app/api/admin/products/[id]/check/route";
 import { GET as adminStatsRoute } from "@/app/api/admin/stats/route";
 import { PATCH as demoPatchRoute } from "@/app/api/demo-store/products/[id]/route";
 import { GET as outboxRoute } from "@/app/api/dev/outbox/route";
@@ -9,6 +10,8 @@ import { PATCH as meRoute } from "@/app/api/me/route";
 import { GET as productRoute } from "@/app/api/products/[id]/route";
 import { POST as telegramLinkRoute } from "@/app/api/telegram/link/route";
 import { subscribePush, unsubscribePush, updateMe } from "@/server/account";
+import { getSessionUser, requestOtp } from "@/server/auth";
+import { devToolsEnabled } from "@/server/config";
 import { getAdminStats } from "@/server/admin";
 import { listDemoProducts, mergeSizes, updateDemoProduct } from "@/server/demo-store";
 import { AppError } from "@/server/errors";
@@ -190,18 +193,33 @@ describe("demo store", () => {
     });
   });
 
-  it("merges size toggles by label", () => {
-    const merged = mergeSizes(
-      [
-        { label: "S", inStock: false, qty: 0 },
-        { label: "M", inStock: true, qty: 5 },
-      ],
-      [{ label: "S", inStock: true }, { label: "M", inStock: false, qty: 9 }, { label: "XL", inStock: true, qty: 1 }],
-    );
-    expect(merged).toEqual([
+  it("merges size toggles by label and refuses sizes the product doesn't have", () => {
+    const current = [
+      { label: "S", inStock: false, qty: 0 },
+      { label: "M", inStock: true, qty: 5 },
+    ];
+    expect(mergeSizes(current, [{ label: "S", inStock: true }, { label: "M", inStock: false, qty: 9 }])).toEqual([
       { label: "S", inStock: true, qty: 3 },
       { label: "M", inStock: false, qty: 0 },
-      { label: "XL", inStock: true, qty: 1 },
+    ]);
+    expect(() => mergeSizes(current, [{ label: "XL", inStock: true, qty: 1 }])).toThrow(AppError);
+  });
+
+  it("PATCH rejects unknown labels (400) and oversized input, and changes nothing", async () => {
+    await seed();
+    const patch = (body: unknown) =>
+      demoPatchRoute(request("/api/demo-store/products/court-classic", { method: "PATCH", body }), idCtx("court-classic"));
+    const unknown = await patch({ sizes: [{ label: "UK 9", inStock: true }, { label: "UK 99", inStock: true }] });
+    expect(unknown.status).toBe(400);
+    expect((await unknown.json()).error.message).toMatch(/UK 99/);
+    expect((await patch({ sizes: [{ label: "x".repeat(21), inStock: true }] })).status).toBe(400);
+    expect((await patch({ sizes: [{ label: "UK 9", inStock: true, qty: 1000 }] })).status).toBe(400);
+    expect((await patch({ pricePaise: 10_00_000_01 })).status).toBe(400);
+    expect((await patch({ sizes: Array.from({ length: 21 }, () => ({ label: "UK 9", inStock: true })) })).status).toBe(400);
+    const [row] = await db().select().from(demoProducts);
+    expect(row!.sizes).toEqual([
+      { label: "UK 9", inStock: false, qty: 0 },
+      { label: "UK 10", inStock: true, qty: 3 },
     ]);
   });
 
@@ -230,14 +248,34 @@ describe("account", () => {
   it("PATCH /api/me normalises email and keeps opt-ins consistent", async () => {
     const user = await makeUser();
     expect(await codeOf(updateMe(db(), user, { emailOptIn: true }))).toBe("BAD_REQUEST");
-    const updated = await updateMe(db(), user, { email: " Asha@Example.com ", emailOptIn: true, name: "  " });
-    expect(updated).toMatchObject({ email: "asha@example.com", emailOptIn: true, name: null });
-    const cleared = await updateMe(db(), updated, { email: null });
-    expect(cleared).toMatchObject({ email: null, emailOptIn: false });
+    const { user: updated } = await updateMe(db(), user, { email: " Asha@Example.com ", emailOptIn: true, name: "  " });
+    expect(updated).toMatchObject({ email: "asha@example.com", emailVerified: false, emailOptIn: true, name: null });
+    const { user: cleared } = await updateMe(db(), updated, { email: null });
+    expect(cleared).toMatchObject({ email: null, emailVerified: false, emailOptIn: false });
+  });
 
-    const other = await makeUser("+919800000009");
-    await updateMe(db(), other, { email: "taken@example.com" });
-    expect(await codeOf(updateMe(db(), user, { email: "taken@example.com" }))).toBe("BAD_REQUEST");
+  it("push: at most 10 browsers per user, oldest evicted; the subscribing one always stays", async () => {
+    const user = await makeUser();
+    const keys = { p256dh: "BPk", auth: "au" };
+    const ep = (i: number) => `https://fcm.googleapis.com/fcm/send/${i}`;
+    for (let i = 0; i < 10; i++) {
+      await subscribePush(db(), user, { endpoint: ep(i), keys }, null);
+      await db().execute(sql`UPDATE push_subscriptions SET created_at = created_at - make_interval(mins => ${100 - i})`);
+    }
+    // re-subscribing the oldest browser keeps it (and evicts nothing: still 10)
+    await subscribePush(db(), user, { endpoint: ep(0), keys }, null);
+    expect(await db().select().from(pushSubscriptions)).toHaveLength(10);
+
+    await subscribePush(db(), user, { endpoint: ep(10), keys }, null);
+    await subscribePush(db(), user, { endpoint: ep(11), keys }, null);
+    const left = (await db().select().from(pushSubscriptions)).map((r) => r.endpoint).sort();
+    expect(left).toHaveLength(10);
+    expect(left).toContain(ep(11));
+    expect(left).toContain(ep(10));
+    // ep(0) was oldest by created_at, so it went first, then ep(1)
+    expect(left).not.toContain(ep(0));
+    expect(left).not.toContain(ep(1));
+    expect((await getSessionUser(db(), user.token))!.pushSubscriptions).toBe(10);
   });
 
   it("push: only real push services; upsert moves the endpoint; unsubscribe touches only your own", async () => {
@@ -297,15 +335,32 @@ describe("stats, admin, outbox", () => {
       restocksDetected: 0,
       alertsSent: 0,
     });
-    // known stores first (even before db:seed has run), then other enabled stores, demo last
-    expect((await listSupportedStores(db())).map((s) => s.slug)).toEqual(["myntra", "teststore", "demo"]);
+    // catalog stores (even before db:seed has run) then the demo store; rows for other stores are hidden
+    expect((await listSupportedStores(db())).map((s) => s.slug)).toEqual(["myntra", "demo"]);
+  });
+
+  it("admin is decided live by ADMIN_PHONES, never by the stored flag", async () => {
+    const admin = await makeUser("+919999999999");
+    const flagged = await makeUser("+919800000005");
+    await db().update(users).set({ isAdmin: true }).where(eq(users.id, flagged.id));
+    expect((await adminStatsRoute(request("/api/admin/stats", { token: flagged.token }), undefined)).status).toBe(403);
+    expect((await getSessionUser(db(), flagged.token))!.isAdmin).toBe(false);
+    expect((await adminStatsRoute(request("/api/admin/stats", { token: admin.token }), undefined)).status).toBe(200);
+
+    // removing the number revokes access on the very next request
+    vi.stubEnv("ADMIN_PHONES", "+919812345678");
+    expect((await adminStatsRoute(request("/api/admin/stats", { token: admin.token }), undefined)).status).toBe(403);
+    expect((await getSessionUser(db(), admin.token))!.isAdmin).toBe(false);
+    vi.stubEnv("ADMIN_PHONES", "98123 45678, +919999999999");
+    expect((await getSessionUser(db(), admin.token))!.isAdmin).toBe(true);
+    expect((await adminCheckRoute(request("/api/admin/products/1/check", { method: "POST", token: flagged.token }), idCtx(1))).status).toBe(403);
   });
 
   it("admin stats need an admin and have the contract shape", async () => {
-    const user = await makeUser();
+    const user = await makeUser("+919999999999");
+    const nobody = await makeUser("+919800000005");
     expect((await adminStatsRoute(request("/api/admin/stats"), undefined)).status).toBe(401);
-    expect((await adminStatsRoute(request("/api/admin/stats", { token: user.token }), undefined)).status).toBe(403);
-    await db().update(users).set({ isAdmin: true }).where(eq(users.id, user.id));
+    expect((await adminStatsRoute(request("/api/admin/stats", { token: nobody.token }), undefined)).status).toBe(403);
 
     const store = await makeStore();
     const { product, variants } = await makeProduct(store, snapshot("p", { S: false }));
@@ -316,7 +371,7 @@ describe("stats, admin, outbox", () => {
     const res = await adminStatsRoute(request("/api/admin/stats", { token: user.token }), undefined);
     expect(res.status).toBe(200);
     const stats = await getAdminStats(db());
-    expect(stats.totals).toMatchObject({ users: 1, productsTracked: 1, activeWatches: 1 });
+    expect(stats.totals).toMatchObject({ users: 2, productsTracked: 1, activeWatches: 1 });
     expect(stats.checks).toMatchObject({ failing: 1, blocked: 1, notFound: 0 });
     expect(stats.byStore).toEqual([{ slug: "teststore", name: "Test Store", products: 1, watchers: 1, failing: 1 }]);
     expect(stats.byChannel.find((c) => c.channel === "whatsapp")).toEqual({ channel: "whatsapp", sent: 0, failed: 1, pending: 0 });
@@ -325,8 +380,9 @@ describe("stats, admin, outbox", () => {
     expect(stats.recentFailures[0]).toMatchObject({ productId: product.id, lastError: "blocked: 403", consecutiveFailures: 2 });
     expect(stats.queues.map((q) => q.name)).toEqual([
       "check-myntra", "check-ajio", "check-shopify", "check-demo", "fanout",
-      "send-whatsapp", "send-telegram", "send-email", "send-webpush", "otp",
+      "send-whatsapp", "send-telegram", "send-email", "send-webpush", "otp", "email-verify",
     ]);
+    expect(stats.requestedStores).toEqual([]);
   });
 
   it("dev outbox lists every channel with the phone, and is 404 in production", async () => {
@@ -338,5 +394,30 @@ describe("stats, admin, outbox", () => {
 
     vi.stubEnv("NODE_ENV", "production");
     expect((await outboxRoute(request("/api/dev/outbox"), undefined)).status).toBe(404);
+  });
+
+  it("dev tools: never in production; else only for a localhost APP_URL or DEV_TOOLS=1", async () => {
+    const outbox = async () => (await outboxRoute(request("/api/dev/outbox"), undefined)).status;
+    vi.stubEnv("DEV_TOOLS", "");
+    expect(devToolsEnabled()).toBe(false); // APP_URL is http://app.test
+    expect(await outbox()).toBe(404);
+    expect((await requestOtp(db(), { phone: "+919800000201", ip: null })).devCode).toBeUndefined();
+
+    for (const local of ["http://localhost:3000", "http://127.0.0.1:3000"]) {
+      vi.stubEnv("APP_URL", local);
+      expect(devToolsEnabled()).toBe(true);
+    }
+    expect(await outbox()).toBe(200);
+    vi.stubEnv("APP_URL", "https://aagaya.in");
+    expect(devToolsEnabled()).toBe(false);
+    vi.stubEnv("DEV_TOOLS", "1");
+    expect(devToolsEnabled()).toBe(true);
+    expect((await requestOtp(db(), { phone: "+919800000202", ip: null })).devCode).toMatch(/^\d{6}$/);
+
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "http://localhost:3000");
+    expect(devToolsEnabled()).toBe(false);
+    expect(await outbox()).toBe(404);
+    expect((await requestOtp(db(), { phone: "+919800000203", ip: null })).devCode).toBeUndefined();
   });
 });

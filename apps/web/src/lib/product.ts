@@ -1,33 +1,110 @@
 import { formatPaise } from "@aagaya/shared";
 import type { StockEventDTO, VariantDTO } from "./contracts";
 
+/** "30" -> "size 30", "UK 9" -> "UK 9", "M" -> "size M", "Free Size" -> "Free Size": reads naturally in copy. */
+export function sizePhrase(label: string): string {
+  const l = label.trim();
+  if (/size/i.test(l) || /^(uk|us|eu|ind?|euro)\b/i.test(l)) return l;
+  return `size ${l}`;
+}
+
+/** sizePhrase() at the start of a sentence: "Size 30", "UK 9". */
+export function sizePhraseStart(label: string): string {
+  const p = sizePhrase(label);
+  return p.charAt(0).toUpperCase() + p.slice(1);
+}
+
 /** A size counts as sold out if it's out of stock or vanished from the listing. */
 export const isSoldOut = (v: Pick<VariantDTO, "inStock" | "isActive">) => !v.inStock || !v.isActive;
 
-export function eventCopy(e: StockEventDTO): { title: string; tone: "volt" | "ink" | "mint" | "hot" | "muted" } {
-  const size = e.sizeLabel ?? "A size";
-  switch (e.type) {
+export type EventTone = "volt" | "ink" | "mint" | "hot" | "muted";
+
+/** Events from one check: same moment, same kind of change, same prices — shown as one line. */
+export interface EventGroup {
+  key: string;
+  type: StockEventDTO["type"];
+  createdAt: string;
+  oldPricePaise: number | null;
+  newPricePaise: number | null;
+  /** Size labels in store order (empty for listing-level changes). */
+  sizes: string[];
+  events: StockEventDTO[];
+}
+
+/**
+ * Group history (newest first) so a price change across five sizes reads as one line. Groups keep
+ * the order of their first event; sizes follow `variantOrder` (store order) when given.
+ */
+export function groupEvents(history: StockEventDTO[], variantOrder?: ReadonlyMap<number, number>): EventGroup[] {
+  const groups = new Map<string, EventGroup>();
+  for (const e of history) {
+    const key = [e.createdAt, e.type, e.oldPricePaise ?? "", e.newPricePaise ?? ""].join("|");
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, type: e.type, createdAt: e.createdAt, oldPricePaise: e.oldPricePaise, newPricePaise: e.newPricePaise, sizes: [], events: [] };
+      groups.set(key, g);
+    }
+    g.events.push(e);
+  }
+  const rank = (e: StockEventDTO) => (e.variantId !== null ? (variantOrder?.get(e.variantId) ?? 1e6) : -1);
+  for (const g of groups.values()) {
+    g.events.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+    g.sizes = [...new Set(g.events.map((e) => e.sizeLabel).filter((l): l is string => !!l))];
+  }
+  return [...groups.values()];
+}
+
+const isNumericSize = (l: string) => /^\d+(\.\d+)?$/.test(l.trim());
+
+/** ["M"] -> "M", ["30"] -> "Size 30", ["30", "32"] -> "Sizes 30, 32", ["UK 8", "UK 9"] -> "UK 8, UK 9". */
+export function sizeList(labels: string[]): string {
+  if (!labels.length) return "";
+  const allNumeric = labels.every(isNumericSize);
+  const joined = labels.join(", ");
+  if (!allNumeric) return joined;
+  return `${labels.length === 1 ? "Size" : "Sizes"} ${joined}`;
+}
+
+const priceChange = (g: Pick<EventGroup, "oldPricePaise" | "newPricePaise">) =>
+  g.oldPricePaise && g.newPricePaise ? ` ${formatPaise(g.oldPricePaise)} → ${formatPaise(g.newPricePaise)}` : "";
+
+/** One history line for a group of same-moment events. `totalSizes` turns "S, M, L, XL" into "all sizes". */
+export function eventGroupCopy(g: EventGroup, totalSizes?: number): { title: string; detail: string | null; tone: EventTone } {
+  const sizes = sizeList(g.sizes);
+  const allSizes = totalSizes !== undefined && totalSizes > 1 && g.sizes.length === totalSizes;
+  const subject = sizes || "A size";
+  const plural = g.sizes.length > 1;
+  switch (g.type) {
     case "restock":
-      return { title: `${size} back in stock`, tone: "volt" };
+      return { title: allSizes ? "Every size back in stock" : `${subject} back in stock`, detail: null, tone: "volt" };
     case "sold_out":
-      return { title: `${size} sold out`, tone: "muted" };
+      return { title: allSizes ? "Sold out in every size" : `${subject} sold out`, detail: null, tone: "muted" };
     case "price_drop":
       return {
-        title: `Price dropped${e.oldPricePaise && e.newPricePaise ? ` ${formatPaise(e.oldPricePaise)} → ${formatPaise(e.newPricePaise)}` : ""}`,
+        title: `Price dropped${priceChange(g)}`,
+        detail: g.sizes.length ? (allSizes ? "All sizes" : g.sizes.join(", ")) : null,
         tone: "mint",
       };
     case "price_rise":
       return {
-        title: `Price went up${e.oldPricePaise && e.newPricePaise ? ` ${formatPaise(e.oldPricePaise)} → ${formatPaise(e.newPricePaise)}` : ""}`,
+        title: `Price went up${priceChange(g)}`,
+        detail: g.sizes.length ? (allSizes ? "All sizes" : g.sizes.join(", ")) : null,
         tone: "hot",
       };
     case "new_variant":
-      return { title: `New size listed: ${size}`, tone: "ink" };
+      return { title: `New size${plural ? "s" : ""} listed: ${g.sizes.join(", ") || "?"}`, detail: null, tone: "ink" };
     case "variant_removed":
-      return { title: `${size} removed from the listing`, tone: "muted" };
+      return { title: `${subject} removed from the listing`, detail: null, tone: "muted" };
     default:
-      return { title: "Listing updated", tone: "muted" };
+      return { title: "Listing updated", detail: null, tone: "muted" };
   }
+}
+
+/** Single-event copy (kept for callers outside the history list). */
+export function eventCopy(e: StockEventDTO): { title: string; tone: EventTone } {
+  const [g] = groupEvents([e]);
+  const c = eventGroupCopy(g!);
+  return { title: c.detail ? `${c.title} · ${c.detail}` : c.title, tone: c.tone };
 }
 
 export function restockInsightLine(avgDays: number | null, total: number): string {

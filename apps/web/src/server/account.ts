@@ -1,10 +1,27 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, isNull, pushSubscriptions, telegramLinkTokens, users, type Database } from "@aagaya/db";
-import { TELEGRAM_LINK_TTL_SEC } from "@aagaya/shared";
-import type { PushSubscribeBody, UpdateMeBody, UserDTO } from "@/lib/contracts";
+import {
+  and,
+  desc,
+  eq,
+  isNull,
+  ne,
+  notInArray,
+  pushSubscriptions,
+  sql,
+  telegramLinkTokens,
+  users,
+  type Database,
+} from "@aagaya/db";
+import { createLogger, getEnv, JOB_OPTIONS, QUEUES, TELEGRAM_LINK_TTL_SEC, type EmailVerifyJobData } from "@aagaya/shared";
+import { signToken, verifyToken } from "@aagaya/shared/signing";
+import type { EmailVerifyResponse, PushSubscribeBody, UpdateMeBody, UserDTO } from "@/lib/contracts";
 import { loadUserDTO } from "./auth";
-import { telegramBotUsername } from "./config";
-import { AppError, isUniqueViolation } from "./errors";
+import { appUrl, exposeDevEmailLink, telegramBotUsername } from "./config";
+import { AppError, isAppError, isUniqueViolation } from "./errors";
+import { getQueue } from "./queues";
+import { LIMITS, rateLimit } from "./rate-limit";
+
+const log = createLogger("web:account");
 
 async function reloadUser(db: Database, userId: string): Promise<UserDTO> {
   const user = await loadUserDTO(db, userId);
@@ -12,11 +29,22 @@ async function reloadUser(db: Database, userId: string): Promise<UserDTO> {
   return user;
 }
 
-/** PATCH /api/me */
-export async function updateMe(db: Database, user: UserDTO, body: UpdateMeBody): Promise<UserDTO> {
+const normalizeEmail = (e: string | null | undefined) => e?.trim().toLowerCase() || null;
+
+/** PATCH /api/me. A new email address starts unconfirmed and gets a confirmation link. */
+export async function updateMe(
+  db: Database,
+  user: UserDTO,
+  body: UpdateMeBody,
+): Promise<{ user: UserDTO; devVerifyUrl?: string }> {
   const set: Partial<typeof users.$inferInsert> = {};
   if (body.name !== undefined) set.name = body.name?.trim() || null;
-  if (body.email !== undefined) set.email = body.email?.trim().toLowerCase() || null;
+  const newEmail = body.email !== undefined ? normalizeEmail(body.email) : undefined;
+  const emailChanged = newEmail !== undefined && newEmail !== normalizeEmail(user.email);
+  if (emailChanged) {
+    set.email = newEmail;
+    set.emailVerifiedAt = null;
+  }
   if (body.whatsappOptIn !== undefined) set.whatsappOptIn = body.whatsappOptIn;
   if (body.emailOptIn !== undefined) set.emailOptIn = body.emailOptIn;
 
@@ -28,15 +56,88 @@ export async function updateMe(db: Database, user: UserDTO, body: UpdateMeBody):
     set.emailOptIn = false;
   }
 
-  if (Object.keys(set).length) {
+  // Unconfirmed addresses aren't unique, so this can't collide with (or reveal) another account.
+  if (Object.keys(set).length) await db.update(users).set(set).where(eq(users.id, user.id));
+  const updated = await reloadUser(db, user.id);
+
+  if (emailChanged && updated.email) {
     try {
-      await db.update(users).set(set).where(eq(users.id, user.id));
+      const sent = await sendEmailVerification(updated);
+      return { user: updated, ...(sent.devVerifyUrl ? { devVerifyUrl: sent.devVerifyUrl } : {}) };
     } catch (err) {
-      if (isUniqueViolation(err)) throw new AppError("BAD_REQUEST", "That email is already used by another account");
-      throw err;
+      // The address is saved either way; "Resend link" in settings retries (and explains a 429).
+      log.warn("confirmation email not sent", { userId: user.id, code: isAppError(err) ? err.code : undefined, err: isAppError(err) ? undefined : err });
     }
   }
-  return reloadUser(db, user.id);
+  return { user: updated };
+}
+
+// ---------------------------------------------------------------- email confirmation
+
+export const EMAIL_VERIFY_PURPOSE = "email-verify";
+export const EMAIL_VERIFY_TTL_SEC = 24 * 3600;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface EmailVerifyPayload {
+  u: string;
+  e: string;
+}
+
+/** Absolute confirmation link for (user, address); expires in 24h. */
+export function emailConfirmUrl(userId: string, email: string): string {
+  const token = signToken(EMAIL_VERIFY_PURPOSE, { u: userId, e: email } satisfies EmailVerifyPayload, EMAIL_VERIFY_TTL_SEC, getEnv().SESSION_SECRET);
+  return `${appUrl()}/api/me/email/confirm?token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * POST /api/me/email/verify (and PATCH /api/me on a new address): queue a confirmation email for
+ * the user's current address. 3 per hour per user. The worker delivers it.
+ */
+export async function sendEmailVerification(user: Pick<UserDTO, "id" | "email" | "emailVerified">): Promise<EmailVerifyResponse> {
+  if (!user.email) throw new AppError("BAD_REQUEST", "Add an email address first");
+  if (user.emailVerified) return { ok: true };
+  await rateLimit(LIMITS.emailVerifyUser, user.id, {
+    message: "We've sent a few links already. Check your inbox (and spam), or try again in a bit",
+  });
+  const url = emailConfirmUrl(user.id, user.email);
+  const data: EmailVerifyJobData = { email: user.email, url };
+  await getQueue(QUEUES.emailVerify).add("email-verify", data, { ...JOB_OPTIONS.emailVerify });
+  return exposeDevEmailLink() ? { ok: true, devVerifyUrl: url } : { ok: true };
+}
+
+export type ConfirmEmailOutcome = "verified" | "invalid";
+
+/**
+ * GET /api/me/email/confirm. A valid link for the user's *current* address confirms it. Whoever
+ * proves they read the mailbox owns the address: it is removed from every other account (which
+ * also keeps the verified-only unique index happy).
+ */
+export async function confirmEmail(db: Database, token: string | null): Promise<ConfirmEmailOutcome> {
+  const data = token ? verifyToken<Partial<EmailVerifyPayload>>(EMAIL_VERIFY_PURPOSE, token, getEnv().SESSION_SECRET) : null;
+  if (!data || typeof data.u !== "string" || typeof data.e !== "string" || !UUID_RE.test(data.u)) return "invalid";
+  const userId = data.u;
+  const email = data.e.toLowerCase();
+  try {
+    return await db.transaction(async (tx): Promise<ConfirmEmailOutcome> => {
+      // One confirmation per address at a time, so two accounts can't both end up owning it.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`email:${email}`}))`);
+      const [row] = await tx
+        .select({ email: users.email, verifiedAt: users.emailVerifiedAt })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for("update");
+      if (!row || normalizeEmail(row.email) !== email) return "invalid";
+      await tx
+        .update(users)
+        .set({ email: null, emailVerifiedAt: null, emailOptIn: false })
+        .where(and(sql`lower(${users.email}) = ${email}`, ne(users.id, userId)));
+      if (!row.verifiedAt) await tx.update(users).set({ emailVerifiedAt: sql`now()` }).where(eq(users.id, userId));
+      return "verified";
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) return "invalid";
+    throw err;
+  }
 }
 
 /** POST /api/telegram/link: a one-time t.me deep link the worker's bot consumes on /start. */
@@ -91,7 +192,13 @@ export function isAllowedPushEndpoint(endpoint: string): boolean {
   return PUSH_SERVICE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 }
 
-/** POST /api/push/subscribe: upsert on endpoint; a browser that changed hands moves to the new user. */
+/** Nobody has more browsers than this; each one costs a request per alert. */
+export const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 10;
+
+/**
+ * POST /api/push/subscribe: upsert on endpoint; a browser that changed hands moves to the new user.
+ * Beyond MAX_PUSH_SUBSCRIPTIONS_PER_USER the user's oldest subscriptions are dropped.
+ */
 export async function subscribePush(
   db: Database,
   user: UserDTO,
@@ -100,13 +207,27 @@ export async function subscribePush(
 ): Promise<void> {
   if (!isAllowedPushEndpoint(body.endpoint)) throw new AppError("BAD_REQUEST", "Unsupported push service");
   const values = { userId: user.id, endpoint: body.endpoint, p256dh: body.keys.p256dh, auth: body.keys.auth, userAgent };
-  await db
-    .insert(pushSubscriptions)
-    .values(values)
-    .onConflictDoUpdate({
-      target: pushSubscriptions.endpoint,
-      set: { userId: user.id, p256dh: values.p256dh, auth: values.auth, userAgent, failureCount: 0 },
-    });
+  await db.transaction(async (tx) => {
+    // Serialise this user's subscribes so concurrent ones can't overshoot the cap.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("update");
+    await tx
+      .insert(pushSubscriptions)
+      .values(values)
+      .onConflictDoUpdate({
+        target: pushSubscriptions.endpoint,
+        set: { userId: user.id, p256dh: values.p256dh, auth: values.auth, userAgent, failureCount: 0 },
+      });
+    const keep = tx
+      .select({ id: pushSubscriptions.id })
+      .from(pushSubscriptions)
+      .where(eq(pushSubscriptions.userId, user.id))
+      // The browser subscribing right now always stays, then the newest.
+      .orderBy(sql`${pushSubscriptions.endpoint} = ${body.endpoint} DESC`, desc(pushSubscriptions.createdAt), desc(pushSubscriptions.id))
+      .limit(MAX_PUSH_SUBSCRIPTIONS_PER_USER);
+    await tx
+      .delete(pushSubscriptions)
+      .where(and(eq(pushSubscriptions.userId, user.id), notInArray(pushSubscriptions.id, keep)));
+  });
 }
 
 /** POST /api/push/unsubscribe: only ever removes the caller's own subscription. */

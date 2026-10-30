@@ -14,7 +14,7 @@ import type {
   VariantDTO,
   WatchDTO,
 } from "@/lib/contracts";
-import { appUrl, demoStoreBaseUrl } from "./config";
+import { appUrl, demoStoreBaseUrl, isAdminPhone } from "./config";
 
 export type BuySource = Parameters<typeof productRedirectPath>[1];
 
@@ -103,12 +103,14 @@ export function toUserDTO(u: User, pushSubscriptions: number): UserDTO {
     phone: u.phone,
     name: u.name,
     email: u.email,
+    emailVerified: u.email !== null && u.emailVerifiedAt !== null,
     whatsappOptIn: u.whatsappOptIn,
     emailOptIn: u.emailOptIn,
     telegramLinked: u.telegramChatId !== null,
     telegramUsername: u.telegramUsername,
     pushSubscriptions,
-    isAdmin: u.isAdmin,
+    // Live from ADMIN_PHONES, never the stored flag: removing a number revokes access immediately.
+    isAdmin: isAdminPhone(u.phone),
     createdAt: u.createdAt.toISOString(),
   };
 }

@@ -101,7 +101,7 @@ describe("/r/n/:id", () => {
     expect(await readAt(bobInapp.id)).toBeNull();
   });
 
-  it("unsigned or forged links still redirect but record nothing", async () => {
+  it("unsigned or forged links go home: no product revealed, nothing recorded", async () => {
     const alice = await makeUser("+919800000001");
     const { product, variants } = fixture;
     const event = await makeEvent(product.id, variants["UK 9"]!.id);
@@ -112,7 +112,7 @@ describe("/r/n/:id", () => {
     for (const segment of [`${whatsapp.id}`, `${whatsapp.id}.AAAAAAAAAAAAAAAA`, `${whatsapp.id}.`]) {
       const res = await notificationRedirect(request(`/r/n/${segment}`, { headers: BROWSER }), idCtx(segment));
       expect(res.status).toBe(302);
-      if (!segment.endsWith(".")) expect(res.headers.get("location")).toMatch(/^https:\/\/aff\.example\/go\?u=/);
+      expect(res.headers.get("location")).toBe("/");
     }
     expect(await db().select().from(clicks)).toHaveLength(0);
     const [row] = await db().select({ r: notifications.readAt }).from(notifications).where(eq(notifications.id, inapp.id));

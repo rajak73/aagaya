@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { productDisplayName } from "@aagaya/shared";
 import { LiveProduct } from "@/components/product-page/live-product";
 import { isSoldOut } from "@/lib/product";
 import { safely } from "@/lib/safe";
@@ -17,7 +18,7 @@ export async function generateMetadata(props: PageProps<"/p/[id]">): Promise<Met
   const page = await load(id);
   if (!page) return { title: "Product not found" };
   const p = page.product;
-  const name = `${p.brand ? `${p.brand} ` : ""}${p.title}`;
+  const name = productDisplayName(p.brand, p.title);
   const soldOut = p.variants.filter(isSoldOut).map((v) => v.sizeLabel);
   const description =
     p.watcherCount > 0
@@ -26,7 +27,7 @@ export async function generateMetadata(props: PageProps<"/p/[id]">): Promise<Met
   // Social apps don't render SVG previews (demo products), so those fall back to the site card.
   const images =
     p.imageUrl && !/\.svg(\?|$)/i.test(p.imageUrl)
-      ? [{ url: p.imageUrl, alt: p.title }]
+      ? [{ url: p.imageUrl, alt: name }]
       : [{ url: "/opengraph-image.png", width: 1200, height: 630, alt: "AaGaya — restock alerts" }];
   return {
     title: `${name} — restock alerts`,

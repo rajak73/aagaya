@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createLogger } from "@aagaya/shared";
@@ -95,17 +96,66 @@ export function parseId(raw: string): number {
   return id;
 }
 
+/** "1.2.3.4", "1.2.3.4:5678", "[2001:db8::1]:443", "2001:db8::1%eth0" -> the bare address, or null. */
+export function parseIp(raw: string | null | undefined): string | null {
+  let v = raw?.trim();
+  if (!v) return null;
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(v);
+  if (bracketed) v = bracketed[1]!;
+  else if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(v)) v = v.replace(/:\d+$/, "");
+  v = v.replace(/%.*$/, "").toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(v);
+  if (mapped) v = mapped[1]!;
+  return isIP(v) ? v : null;
+}
+
+/** Eight 16-bit groups of an IPv6 address (handles "::" and an embedded IPv4 tail). */
+function ipv6Groups(ip: string): number[] {
+  let addr = ip;
+  const v4 = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(addr);
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number) as [number, number, number, number];
+    addr = `${addr.slice(0, v4.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head = "", tail] = addr.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail !== "" ? tail.split(":") : [];
+  const fill = tail !== undefined ? Array(8 - h.length - t.length).fill("0") : [];
+  return [...h, ...fill, ...t].map((g) => parseInt(g, 16) || 0);
+}
+
 /**
- * Client IP for rate limiting: the right-most X-Forwarded-For entry, i.e. the address our own
- * reverse proxy saw (Vercel overwrites the header; nginx / Cloudflare / ALB append to it). Next
- * fills it with the socket address when absent but passes a client-sent one through, so without
- * a proxy in front it is spoofable; deploy behind one.
+ * Rate-limit key for an address: IPv4 as is, IPv6 by its /64 (one subscriber usually gets a
+ * whole /64, so per-address keys would let a single client rotate through billions of them).
+ */
+export function ipRateKey(ip: string): string {
+  if (isIP(ip) !== 6) return ip;
+  return `${ipv6Groups(ip)
+    .slice(0, 4)
+    .map((g) => g.toString(16))
+    .join(":")}::/64`;
+}
+
+/**
+ * Client IP. With CLIENT_IP_HEADER set (e.g. "cf-connecting-ip" behind Cloudflare) that header
+ * is trusted; otherwise the right-most X-Forwarded-For entry, i.e. the address our own reverse
+ * proxy saw (Vercel overwrites the header; nginx / ALB append to it). Next fills XFF with the
+ * socket address when absent but passes a client-sent one through, so without a proxy in front
+ * it is spoofable; deploy behind one.
  */
 export function clientIp(req: Request): string {
+  const header = process.env.CLIENT_IP_HEADER?.trim();
+  if (header) {
+    const fromEdge = parseIp(req.headers.get(header)?.split(",")[0]);
+    if (fromEdge) return fromEdge;
+  }
   const xff = req.headers.get("x-forwarded-for");
   const last = xff?.split(",").map((s) => s.trim()).filter(Boolean).pop();
-  return last || req.headers.get("x-real-ip")?.trim() || "unknown";
+  return parseIp(last) ?? parseIp(req.headers.get("x-real-ip")) ?? "unknown";
 }
+
+/** Rate-limit key for the request's client (see ipRateKey). */
+export const clientKey = (req: Request) => ipRateKey(clientIp(req));
 
 export const userAgent = (req: Request) => req.headers.get("user-agent")?.slice(0, 300) ?? null;
 

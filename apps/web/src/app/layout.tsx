@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Anton, DM_Mono, DM_Sans } from "next/font/google";
 import { unstable_rethrow } from "next/navigation";
 import { Providers } from "@/components/providers";
+import { devToolsEnabled } from "@/server/config";
 import { getCurrentUser } from "@/server/session";
 import "./globals.css";
 
@@ -55,7 +56,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-IN" className={`${anton.variable} ${dmSans.variable} ${dmMono.variable} h-full antialiased`}>
       <body className="flex min-h-dvh flex-col bg-paper text-ink">
-        <Providers initialUser={user}>{children}</Providers>
+        <Providers initialUser={user} devTools={devToolsEnabled()}>{children}</Providers>
       </body>
     </html>
   );

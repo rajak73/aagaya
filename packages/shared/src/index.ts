@@ -6,3 +6,4 @@ export * from "./phone";
 export * from "./links";
 export * from "./logger";
 export * from "./env";
+export * from "./notify";

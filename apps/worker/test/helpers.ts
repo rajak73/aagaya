@@ -66,9 +66,12 @@ export function memoryLogger(): Logger & { lines: string[] } {
   return Object.assign(make("test"), { lines });
 }
 
+export const TEST_LINK_SECRET = "test-link-secret-test-link-secret-0000";
+
 export const testConfig = (over: Partial<WorkerConfig> = {}): WorkerConfig => ({
   production: false,
   appUrl: "http://localhost:3000",
+  linkSecret: TEST_LINK_SECRET,
   demoStoreBaseUrl: "http://localhost:3000",
   whatsapp: null,
   telegram: null,

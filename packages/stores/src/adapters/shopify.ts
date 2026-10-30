@@ -69,7 +69,7 @@ export async function fetchShopifyProduct(parsed: ParsedProductUrl, ctx?: FetchC
     product = undefined;
   }
   if (!isObject(product) || !Array.isArray(product.variants)) {
-    throw new StoreFetchError("parse", `${parsed.domain} is not a Shopify store (no product JSON at /products/${parsed.externalId}.js)`);
+    throw new StoreFetchError("unsupported", `${parsed.domain} is not a Shopify store (no product JSON at /products/${parsed.externalId}.js)`);
   }
   if (!known) await assertInrStore(host, ctx);
 
@@ -107,7 +107,7 @@ async function assertInrStore(host: string, ctx?: FetchContext): Promise<void> {
     currencyCache.set(host, cached);
   }
   if (cached.currency && cached.currency !== "INR") {
-    throw new StoreFetchError("parse", `${host} sells in ${cached.currency}; only INR stores are supported`);
+    throw new StoreFetchError("unsupported", `${host} sells in ${cached.currency}; only INR stores are supported`);
   }
 }
 

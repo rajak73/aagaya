@@ -217,6 +217,7 @@ const FAILURE_STATUS: Record<StoreFetchErrorKind, ProductStatus> = {
   rate_limited: "error",
   network: "error",
   parse: "error",
+  unsupported: "not_found",
 };
 
 /**
@@ -239,7 +240,9 @@ export async function recordCheckFailure(
     const status = FAILURE_STATUS[input.kind];
     const now = Date.now();
     let delaySec = nextCheckDelaySec({ adapter: input.adapter, watcherCount: p.watcherCount, consecutiveFailures: failures }) ?? 3600;
-    if (input.kind === "not_found" && failures >= NOT_FOUND_GIVE_UP_AFTER) delaySec = 7 * 24 * 3600;
+    if (input.kind === "unsupported" || (input.kind === "not_found" && failures >= NOT_FOUND_GIVE_UP_AFTER)) {
+      delaySec = 7 * 24 * 3600;
+    }
     const nextCheckAt = new Date(now + delaySec * 1000);
 
     await tx

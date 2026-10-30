@@ -15,7 +15,9 @@ import {
   testDb,
   testRedis,
   uniquePrefix,
+  TEST_LINK_SECRET,
 } from "./helpers";
+import { signedNotificationPath } from "@aagaya/shared/signing";
 
 let h: DbHandle;
 const redis = testRedis();
@@ -40,6 +42,7 @@ afterAll(async () => {
 const deps = (over: Partial<FanoutDeps> = {}): FanoutDeps => ({
   db: h.db,
   appUrl: "http://localhost:3000",
+  linkSecret: TEST_LINK_SECRET,
   enqueueSends: (items) => queues.addSends(items),
   log: memoryLogger(),
   ...over,
@@ -101,7 +104,7 @@ describe("maxPricePaise rules", () => {
     );
     expect(inbox[0]!.status).toBe("sent");
     expect(inbox[0]!.provider).toBe("inapp");
-    expect(inbox[0]!.url).toBe(`http://localhost:3000/r/n/${inbox[0]!.id}`);
+    expect(inbox[0]!.url).toBe(`http://localhost:3000${signedNotificationPath(inbox[0]!.id, TEST_LINK_SECRET)}`);
 
     // watcher_count now only counts the capped watch that is still waiting.
     const [p] = await h.db.select().from(products).where(eq(products.id, l.productId));

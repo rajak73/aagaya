@@ -29,6 +29,8 @@ export interface WorkerConfig {
   production: boolean;
   /** No trailing slash. */
   appUrl: string;
+  /** Signs /r/n tracking links. SESSION_SECRET, shared with the web app, which verifies them. */
+  linkSecret: string;
   demoStoreBaseUrl: string;
   fetchProxyUrl?: string;
   whatsapp: WhatsAppConfig | null;
@@ -42,6 +44,7 @@ export function workerConfigFromEnv(env: Env): WorkerConfig {
   return {
     production: env.NODE_ENV === "production",
     appUrl: env.APP_URL.replace(/\/+$/, ""),
+    linkSecret: env.SESSION_SECRET,
     demoStoreBaseUrl: env.DEMO_STORE_BASE_URL,
     fetchProxyUrl: env.FETCH_PROXY_URL,
     whatsapp: live.whatsapp

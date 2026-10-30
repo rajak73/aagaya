@@ -136,6 +136,10 @@ export const stockEvents = pgTable(
   (t) => [
     index("stock_events_product_idx").on(t.productId, t.createdAt),
     index("stock_events_variant_idx").on(t.variantId, t.createdAt),
+    // The worker's recovery sweep re-checks recent alerting events every minute.
+    index("stock_events_alerting_created_idx")
+      .on(t.createdAt)
+      .where(sql`type IN ('restock', 'price_drop')`),
   ],
 );
 

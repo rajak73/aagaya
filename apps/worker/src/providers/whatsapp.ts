@@ -84,10 +84,14 @@ export class WhatsAppProvider implements ChannelProvider {
     if (!alert.ctx) throw new ProviderError("listing data missing for template", { permanent: true });
     const components = [
       { type: "body", parameters: whatsappAlertParams(alert.ctx).map((text) => ({ type: "text", text })) },
-      // Dynamic URL button: the template's URL is `${APP_URL}/r/n/{{1}}`.
-      { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: String(alert.notificationId) }] },
+      // Dynamic URL button: the template's URL is `${APP_URL}/r/n/{{1}}`; the suffix is the signed "<id>.<sig>".
+      { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: trackingSuffix(alert) }] },
     ];
     const id = await this.client.sendTemplate(alert.recipient.phone, this.cfg.restockTemplate, components);
     return { provider: this.name, providerMessageId: id };
   }
+}
+
+function trackingSuffix(alert: OutgoingAlert): string {
+  return alert.url?.match(/\/r\/n\/([^/?#]+)$/)?.[1] ?? String(alert.notificationId);
 }

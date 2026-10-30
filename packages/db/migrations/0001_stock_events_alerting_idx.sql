@@ -1,0 +1,1 @@
+CREATE INDEX "stock_events_alerting_created_idx" ON "stock_events" USING btree ("created_at") WHERE type IN ('restock', 'price_drop');

@@ -18,7 +18,8 @@ import {
   type Database,
   type Tx,
 } from "@aagaya/db";
-import { notificationRedirectPath, type Logger, type NotificationChannel } from "@aagaya/shared";
+import type { Logger, NotificationChannel } from "@aagaya/shared";
+import { signedNotificationPath } from "@aagaya/shared/signing";
 import { absoluteUrl, alertCopy } from "../messages";
 import { isSendChannel, type SendItem } from "../queues";
 import type { Stats } from "../stats";
@@ -30,6 +31,7 @@ export const MAX_EVENT_AGE_MS = 24 * 3600_000;
 export interface FanoutDeps {
   db: Database;
   appUrl: string;
+  linkSecret: string;
   enqueueSends: (items: SendItem[]) => Promise<void>;
   log: Logger;
   stats?: Stats;
@@ -177,7 +179,7 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
         channel,
         title: p.copy.title,
         body: p.copy.body,
-        url: `${deps.appUrl}${notificationRedirectPath(id)}`,
+        url: `${deps.appUrl}${signedNotificationPath(id, deps.linkSecret)}`,
         imageUrl,
       };
     };

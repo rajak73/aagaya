@@ -111,6 +111,7 @@ export async function startWorker(opts: StartWorkerOptions): Promise<RunningWork
       {
         db,
         appUrl: config.appUrl,
+        linkSecret: config.linkSecret,
         enqueueSends: (items) => queues.addSends(items),
         log: fanoutLog,
         stats,

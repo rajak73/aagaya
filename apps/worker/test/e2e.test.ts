@@ -18,7 +18,9 @@ import {
   testRedis,
   uniquePrefix,
   waitFor,
+  TEST_LINK_SECRET,
 } from "./helpers";
+import { signedNotificationPath } from "@aagaya/shared/signing";
 
 let h: DbHandle;
 const redis = testRedis();
@@ -112,7 +114,7 @@ describe("restock end to end (scheduler → check → fanout → send)", () => {
       for (const r of rows) {
         expect(r.status).toBe("sent");
         expect(r.sentAt).toBeInstanceOf(Date);
-        expect(r.url).toBe(`http://localhost:3000/r/n/${r.id}`);
+        expect(r.url).toBe(`http://localhost:3000${signedNotificationPath(r.id, TEST_LINK_SECRET)}`);
         const provider = { inapp: "inapp", webpush: "webpush" }[r.channel as string] ?? "dev";
         expect(r.provider).toBe(provider);
       }
@@ -123,7 +125,7 @@ describe("restock end to end (scheduler → check → fanout → send)", () => {
       expect(pushes).toHaveLength(1);
       expect(pushes[0]!.payload).toMatchObject({
         title: "Aa gaya! UK 9 is back 🎉",
-        url: `http://localhost:3000/r/n/${pushRow.id}`,
+        url: `http://localhost:3000${signedNotificationPath(pushRow.id, TEST_LINK_SECRET)}`,
         image: "https://cdn.store.test/masala.jpg",
         tag: `aagaya-size-${uk9}`,
       });

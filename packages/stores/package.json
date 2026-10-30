@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aagaya/shared": "workspace:*"
+    "@aagaya/shared": "workspace:*",
+    "undici": "^7"
   }
 }

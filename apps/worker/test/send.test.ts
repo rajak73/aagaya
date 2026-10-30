@@ -1,0 +1,166 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq, notifications, pushSubscriptions, users, type DbHandle } from "@aagaya/db";
+import type { NotificationChannel } from "@aagaya/shared";
+import { runSend } from "../src/jobs/send";
+import { ProviderError, type ChannelProvider, type DeliveryResult } from "../src/providers/types";
+import { WebPushProvider, type PushSender } from "../src/providers/webpush";
+import { createUser, memoryLogger, resetDb, testDb, type UserOpts } from "./helpers";
+
+let h: DbHandle;
+beforeAll(() => {
+  h = testDb();
+});
+beforeEach(async () => resetDb(h.db));
+afterAll(async () => h.close());
+
+class Stub implements ChannelProvider {
+  readonly name = "stub";
+  calls = 0;
+  constructor(private readonly behave: () => DeliveryResult | Error) {}
+  async send(): Promise<DeliveryResult> {
+    this.calls++;
+    const r = this.behave();
+    if (r instanceof Error) throw r;
+    return r;
+  }
+}
+const all = (p: ChannelProvider) => ({ whatsapp: p, telegram: p, email: p, webpush: p });
+
+let seq = 0;
+async function pending(channel: NotificationChannel = "whatsapp", user: UserOpts = {}) {
+  const k = ++seq;
+  const userId = await createUser(h.db, { telegramChatId: `55${k}`, email: `u${k}@y.test`, emailOptIn: true, ...user });
+  const [n] = await h.db
+    .insert(notifications)
+    .values({ userId, channel, title: "Aa gaya!", body: "UK 9 is back", url: "http://localhost:3000/r/n/1" })
+    .returning();
+  return { id: n!.id, userId };
+}
+const row = async (id: number) => (await h.db.select().from(notifications).where(eq(notifications.id, id)))[0]!;
+const send = (p: ChannelProvider, id: number, attempt = 1, maxAttempts = 5) =>
+  runSend({ db: h.db, providers: all(p), log: memoryLogger() }, { notificationId: id, attempt, maxAttempts });
+
+describe("runSend status handling", () => {
+  it("marks a delivered notification sent with the provider's id", async () => {
+    const { id } = await pending();
+    const out = await send(new Stub(() => ({ provider: "whatsapp-cloud", providerMessageId: "wamid.1" })), id);
+    expect(out).toEqual({ status: "sent" });
+    expect(await row(id)).toMatchObject({ status: "sent", provider: "whatsapp-cloud", providerMessageId: "wamid.1", attempts: 1, error: null });
+    expect((await row(id)).sentAt).toBeInstanceOf(Date);
+  });
+
+  it("permanent errors fail immediately without burning retries", async () => {
+    const { id } = await pending();
+    const out = await send(new Stub(() => new ProviderError("whatsapp 400 #132001: template missing", { permanent: true })), id);
+    expect(out).toEqual({ status: "failed" });
+    expect(await row(id)).toMatchObject({ status: "failed", attempts: 1, provider: "stub", error: "whatsapp 400 #132001: template missing" });
+  });
+
+  it("transient errors are recorded and retried; the final attempt fails the row", async () => {
+    const { id } = await pending();
+    const flaky = new Stub(() => new ProviderError("whatsapp 503", { permanent: false }));
+    const first = await send(flaky, id, 1, 3);
+    expect(first.status).toBe("retry");
+    expect(await row(id)).toMatchObject({ status: "pending", attempts: 1, error: "whatsapp 503" });
+
+    expect((await send(flaky, id, 2, 3)).status).toBe("retry");
+    const last = await send(flaky, id, 3, 3);
+    expect(last.status).toBe("retry"); // the job still throws so BullMQ records the failure
+    expect(await row(id)).toMatchObject({ status: "failed", attempts: 3 });
+  });
+
+  it("unknown exceptions are treated as transient", async () => {
+    const { id } = await pending();
+    const out = await send(new Stub(() => new Error("socket hang up")), id);
+    expect(out.status).toBe("retry");
+    expect((await row(id)).status).toBe("pending");
+  });
+
+  it("throttling asks to pause the queue and never fails the row, even on the last attempt", async () => {
+    const { id } = await pending();
+    const out = await send(new Stub(() => new ProviderError("429", { permanent: false, retryAfterMs: 7_000 })), id, 5, 5);
+    expect(out).toMatchObject({ status: "retry", retryAfterMs: 7_000 });
+    expect((await row(id)).status).toBe("pending");
+  });
+
+  it("a duplicate job for an already-sent notification is a no-op", async () => {
+    const { id } = await pending();
+    const p = new Stub(() => ({ provider: "dev", providerMessageId: null }));
+    await send(p, id);
+    expect(await send(p, id)).toEqual({ status: "noop" });
+    expect(p.calls).toBe(1);
+    expect((await row(id)).attempts).toBe(1);
+  });
+
+  it("skips users who opted out or unlinked after the fan-out, without calling the provider", async () => {
+    const p = new Stub(() => ({ provider: "dev", providerMessageId: null }));
+    const a = await pending("whatsapp", { whatsappOptIn: false });
+    const b = await pending("email", { emailOptIn: false });
+    const c = await pending("telegram", { telegramChatId: null });
+    for (const n of [a, b, c]) expect(await send(p, n.id)).toEqual({ status: "skipped" });
+    expect(p.calls).toBe(0);
+    expect(await row(a.id)).toMatchObject({ status: "skipped", error: "opted out of WhatsApp" });
+  });
+
+  it("unlinks Telegram when the user blocked the bot", async () => {
+    const { id, userId } = await pending("telegram");
+    await send(new Stub(() => new ProviderError("telegram 403: blocked", { permanent: true, recipientGone: true })), id);
+    const [u] = await h.db.select().from(users).where(eq(users.id, userId));
+    expect(u!.telegramChatId).toBeNull();
+    expect((await row(id)).status).toBe("failed");
+  });
+});
+
+describe("WebPushProvider", () => {
+  const cfg = { publicKey: "pub", privateKey: "priv", subject: "mailto:t@x.test" };
+  const statusError = (statusCode: number) => Object.assign(new Error(`HTTP ${statusCode}`), { statusCode });
+
+  async function userWithSubs(n: number) {
+    const userId = await createUser(h.db, { pushEndpoints: n });
+    const [notif] = await h.db
+      .insert(notifications)
+      .values({ userId, channel: "webpush", title: "t", body: "b", url: "http://localhost:3000/r/n/1" })
+      .returning();
+    return { userId, id: notif!.id };
+  }
+  const subs = (userId: string) => h.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+  const provider = (sender: PushSender) => new WebPushProvider(h.db, cfg, "http://localhost:3000", sender);
+
+  it("transient failures on every browser retry the row and bump failure counts", async () => {
+    const { userId, id } = await userWithSubs(2);
+    const out = await send(provider(async () => Promise.reject(statusError(503))), id);
+    expect(out.status).toBe("retry");
+    expect((await subs(userId)).map((s) => s.failureCount)).toEqual([1, 1]);
+  });
+
+  it("all subscriptions expired: deleted, and the row fails without retries", async () => {
+    const { userId, id } = await userWithSubs(2);
+    const out = await send(provider(async () => Promise.reject(statusError(410))), id);
+    expect(out).toEqual({ status: "failed" });
+    expect(await subs(userId)).toHaveLength(0);
+  });
+
+  it("a 400 (bad subscription / VAPID mismatch) is permanent", async () => {
+    const { id } = await userWithSubs(1);
+    expect(await send(provider(async () => Promise.reject(statusError(400))), id)).toEqual({ status: "failed" });
+  });
+
+  it("one browser accepting is enough; network errors don't count as gone", async () => {
+    const { userId, id } = await userWithSubs(2);
+    let i = 0;
+    const out = await send(
+      provider(async () => {
+        if (i++ === 0) throw new Error("ECONNRESET");
+      }),
+      id,
+    );
+    expect(out).toEqual({ status: "sent" });
+    expect(await row(id)).toMatchObject({ provider: "webpush", providerMessageId: "1/2 browsers" });
+    expect((await subs(userId)).map((s) => s.failureCount).sort()).toEqual([0, 1]);
+  });
+
+  it("a user with no subscriptions left is skipped", async () => {
+    const { id } = await userWithSubs(0);
+    expect(await send(provider(async () => undefined), id)).toEqual({ status: "skipped" });
+  });
+});

@@ -1,9 +1,14 @@
 # AaGaya — "your size is back"
 
 Back-in-stock alerts for Indian fashion and sneaker shoppers. Paste a product link from Myntra,
-Ajio or a Shopify sneaker store, pick the sold-out sizes, and get pinged on WhatsApp, Telegram,
-web push, email or the in-app inbox the moment one restocks. Revenue comes from affiliate
-commission on the "Buy now" click-through.
+Ajio or one of the supported Shopify sneaker and streetwear stores, pick the sold-out sizes, and
+get pinged on WhatsApp, Telegram, web push, email or the in-app inbox the moment one restocks.
+Revenue comes from affiliate commission on the "Buy now" click-through.
+
+Supported stores: Myntra, AJIO, Superkicks, Crep Dog Crew, Limited Edt, Snitch, Bonkers Corner,
+Comet, Urban Monkey, Nobero, plus a built-in demo store. Links from any other store are refused
+and counted as demand ("Requested stores" on /admin), so you can see which store to add next.
+Adding a Shopify store takes one line in `packages/stores/src/catalog.ts` and then `pnpm db:seed`.
 
 ## Quick start
 
@@ -18,6 +23,13 @@ pnpm dev                      # web on http://localhost:3000 + worker
 With no WhatsApp/Telegram/Resend credentials every message lands in the **dev outbox**
 (http://localhost:3000/dev/outbox) instead of being delivered, so the whole product can be
 demoed with zero accounts. In dev the OTP is shown on the login screen.
+
+Put your own phone number in `ADMIN_PHONES` in `.env` to see `/admin`, the ops and demand
+dashboard.
+
+Dev conveniences (the on-screen OTP, the email-confirmation link, `/dev/outbox`) only switch on
+when `NODE_ENV` isn't production **and** `APP_URL` is localhost, or `DEV_TOOLS=1` is set. They
+never switch on in production.
 
 ### Try the full flow in two minutes
 
@@ -82,7 +94,22 @@ waiting for five sizes of one shoe cost exactly one request per check cycle.
 | `pnpm services:up` / `services:down` | Postgres (:5433) and Redis (:6380) in Docker |
 | `pnpm db:generate` | Create a migration after editing `packages/db/src/schema.ts` |
 | `pnpm db:migrate` / `db:seed` | Apply migrations / upsert stores and demo products |
-| `pnpm typecheck` / `pnpm test` | Across all packages |
+| `pnpm typecheck` / `pnpm test` | Across all packages (about 500 tests; needs `pnpm services:up`) |
+
+## Security model (short)
+
+- **Login:** phone OTP. Codes are stored hashed and compared in constant time. Each code allows
+  5 attempts. Requests are limited per phone (30 s cooldown, 5 an hour, 10 a day), per IP (IPv6
+  counted per /64) and by a global budget. Sessions are opaque httpOnly cookies, and only their
+  hash is stored. Mutations are JSON-only and same-origin checked.
+- **Server-side fetching:** only catalog store domains are fetched. Redirects are followed by
+  hand and must stay on the store's domain, so there's no SSRF to internal hosts. Responses are
+  size-capped and snapshots sanitised.
+- **Links in alerts:** `/r/n/<id>.<hmac>` links are signed. Bad signatures go home, and
+  redirects only ever go to stored store URLs.
+- **Accounts:** email alerts need a confirmed address, and only confirmed addresses are unique.
+  Telegram linking needs an in-chat confirmation that shows the masked target account. Admin
+  rights are read live from `ADMIN_PHONES`.
 
 ## Going live
 
@@ -96,4 +123,9 @@ waiting for five sizes of one shoe cost exactly one request per check cycle.
   rotating residential proxy, and tune `STORE_RATE_LIMITS` in `packages/shared/src/schedule.ts`.
 - **Deploy:** the web app runs on any Node host (or Vercel). The worker is a long-running Node
   process (Railway, Fly, a VM). Run several worker replicas for throughput; they coordinate
-  through Postgres and Redis.
+  through Postgres and Redis. Run `pnpm db:migrate && pnpm db:seed` on every deploy.
+- **Client IP:** behind Cloudflare set `CLIENT_IP_HEADER=cf-connecting-ip`. Otherwise make sure
+  exactly one trusted proxy appends `X-Forwarded-For`; rate limits depend on it.
+- **Before real traffic:** add a CAPTCHA (e.g. Cloudflare Turnstile) to the OTP request, since
+  WhatsApp OTPs cost money. Also publish a privacy policy and terms (you store phone numbers),
+  and set up the affiliate accounts.

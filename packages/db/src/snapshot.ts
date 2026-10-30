@@ -8,7 +8,7 @@ import {
   type StoreAdapterId,
 } from "@aagaya/shared";
 import type { Database, DbOrTx } from "./client";
-import { products, stockEvents, variants, type Variant } from "./schema";
+import { products, stockEvents, variants, watches, type Variant } from "./schema";
 
 export interface AppliedEvent {
   id: number;
@@ -95,6 +95,13 @@ export async function applySnapshot(
 
     const existing = await tx.select().from(variants).where(eq(variants.productId, row.id));
     const byKey = new Map(existing.map((v) => [v.externalId, v]));
+    const snapIds = new Set(snap.variants.map((v) => v.externalId));
+    // A merchant may delete and re-create a size (new variant id, same size/colour). Re-key the old
+    // row instead of orphaning its watches; its stock transition is then diffed as usual.
+    const orphans = new Map<string, Variant>();
+    for (const v of existing) if (!snapIds.has(v.externalId)) orphans.set(optionKey(v.sizeLabel, v.colorLabel), v);
+    const matched = new Set<number>();
+    const reKeyed = new Map<string, number>(); // new external id -> existing variant id
     const seen = new Set<string>();
     const pending: PendingEvent[] = [];
     const toInsert: (typeof variants.$inferInsert)[] = [];
@@ -103,7 +110,13 @@ export async function applySnapshot(
     for (const v of snap.variants) {
       if (seen.has(v.externalId)) continue; // adapters should not emit duplicates; be defensive
       seen.add(v.externalId);
-      const old = byKey.get(v.externalId);
+      let old = byKey.get(v.externalId);
+      if (!old) {
+        const key = optionKey(v.sizeLabel, v.colorLabel ?? null);
+        old = orphans.get(key);
+        orphans.delete(key);
+        if (old) reKeyed.set(v.externalId, old.id);
+      }
 
       if (!old) {
         toInsert.push({
@@ -115,8 +128,10 @@ export async function applySnapshot(
         if (!row.created) pending.push({ variantKey: v.externalId, type: "new_variant", newPricePaise: v.pricePaise });
         continue;
       }
+      matched.add(old.id);
 
       const update: Partial<typeof variants.$inferInsert> = { ...variantFields(v), isActive: true, updatedAt: now };
+      let transition = true;
       if (!old.inStock && v.inStock) {
         update.restockCount = old.restockCount + 1;
         update.lastInStockAt = now;
@@ -132,14 +147,19 @@ export async function applySnapshot(
           oldPricePaise: old.pricePaise,
           newPricePaise: v.pricePaise,
         });
+      } else {
+        transition = false;
       }
-      await tx.update(variants).set(update).where(eq(variants.id, old.id));
+      // Most polls change nothing; skipping no-op writes keeps the listing lock short and the table lean.
+      if (transition || old.externalId !== v.externalId || !old.isActive || fieldsChanged(old, v)) {
+        await tx.update(variants).set(update).where(eq(variants.id, old.id));
+      }
     }
 
     // Variants that vanished from the listing. Some stores hide sold-out sizes entirely, so keep
     // the row (watches point at it) and treat it as out of stock; if it reappears in stock the
     // normal path above records a restock.
-    const vanished = existing.filter((v) => v.isActive && !seen.has(v.externalId));
+    const vanished = existing.filter((v) => v.isActive && !matched.has(v.id));
     if (vanished.length) {
       await tx
         .update(variants)
@@ -151,7 +171,7 @@ export async function applySnapshot(
       }
     }
 
-    const idByKey = new Map<string, number>(existing.map((v) => [v.externalId, v.id]));
+    const idByKey = new Map<string, number>([...existing.map((v) => [v.externalId, v.id] as const), ...reKeyed]);
     if (toInsert.length) {
       const inserted = await tx
         .insert(variants)
@@ -192,6 +212,7 @@ export async function applySnapshot(
         lastCheckedAt: now,
         lastSuccessAt: snap.fetchedAt,
         consecutiveFailures: 0,
+        consecutiveNotFound: 0,
         lastError: null,
         nextCheckAt: delay === null ? now : new Date(now.getTime() + delay * 1000),
         updatedAt: now,
@@ -216,6 +237,20 @@ function variantFields(v: VariantSnapshot) {
   } satisfies Partial<Variant>;
 }
 
+const optionKey = (size: string, color: string | null) => `${size}\u0000${color ?? ""}`;
+
+function fieldsChanged(old: Variant, v: VariantSnapshot): boolean {
+  return (
+    old.sizeLabel !== v.sizeLabel ||
+    old.colorLabel !== (v.colorLabel ?? null) ||
+    old.sortOrder !== v.sortOrder ||
+    old.stockQty !== (v.stockQty ?? null) ||
+    old.pricePaise !== (v.pricePaise ?? null) ||
+    old.mrpPaise !== (v.mrpPaise ?? null) ||
+    JSON.stringify(old.optionValues) !== JSON.stringify(v.optionValues)
+  );
+}
+
 function minPrice(vs: VariantSnapshot[]): number | null {
   const inStock = vs.filter((v) => v.inStock && v.pricePaise != null).map((v) => v.pricePaise!);
   const any = vs.filter((v) => v.pricePaise != null).map((v) => v.pricePaise!);
@@ -233,8 +268,10 @@ const FAILURE_STATUS: Record<StoreFetchErrorKind, ProductStatus> = {
 };
 
 /**
- * Record a failed check and schedule the retry with exponential backoff.
- * Listings that keep returning not_found are parked for a week.
+ * Record a failed check and schedule the retry with exponential backoff (capped at an hour).
+ * A listing is parked for a week only when it is clearly gone: NOT_FOUND_GIVE_UP_AFTER not_found
+ * results in a row, or "unsupported" on a listing that has never been fetched successfully. Once a
+ * listing has worked, "unsupported" (e.g. an HTML maintenance page) is just a transient parse error.
  */
 export async function recordCheckFailure(
   db: Database,
@@ -242,27 +279,33 @@ export async function recordCheckFailure(
 ): Promise<{ consecutiveFailures: number; status: ProductStatus; nextCheckAt: Date }> {
   return db.transaction(async (tx) => {
     const [p] = await tx
-      .select({ watcherCount: products.watcherCount, failures: products.consecutiveFailures })
+      .select({
+        watcherCount: products.watcherCount,
+        failures: products.consecutiveFailures,
+        notFound: products.consecutiveNotFound,
+        lastSuccessAt: products.lastSuccessAt,
+      })
       .from(products)
       .where(eq(products.id, input.productId))
       .for("update");
     if (!p) throw new Error(`product ${input.productId} not found`);
 
+    const kind: StoreFetchErrorKind = input.kind === "unsupported" && p.lastSuccessAt ? "parse" : input.kind;
     const failures = p.failures + 1;
-    const status = FAILURE_STATUS[input.kind];
+    const notFound = kind === "not_found" ? p.notFound + 1 : 0;
+    const status = FAILURE_STATUS[kind];
     const now = Date.now();
     let delaySec = nextCheckDelaySec({ adapter: input.adapter, watcherCount: p.watcherCount, consecutiveFailures: failures }) ?? 3600;
-    if (input.kind === "unsupported" || (input.kind === "not_found" && failures >= NOT_FOUND_GIVE_UP_AFTER)) {
-      delaySec = 7 * 24 * 3600;
-    }
+    if (kind === "unsupported" || notFound >= NOT_FOUND_GIVE_UP_AFTER) delaySec = 7 * 24 * 3600;
     const nextCheckAt = new Date(now + delaySec * 1000);
 
     await tx
       .update(products)
       .set({
         consecutiveFailures: failures,
+        consecutiveNotFound: notFound,
         status,
-        lastError: `${input.kind}: ${input.message}`.slice(0, 500),
+        lastError: `${kind}: ${input.message}`.slice(0, 500),
         lastCheckedAt: new Date(now),
         nextCheckAt,
         updatedAt: new Date(now),
@@ -274,26 +317,57 @@ export async function recordCheckFailure(
 }
 
 /**
- * Recount active watches on a listing. Call inside the same transaction that creates,
- * pauses, re-arms or deletes watches. When a listing goes from 0 to >0 watchers it is
- * scheduled within a minute of its last check; at 0 it drops out of the scheduler.
+ * Recount active watches on a listing. Call inside the same transaction that creates, pauses,
+ * re-arms or deletes watches. When a listing goes from 0 to >0 watchers it is scheduled within a
+ * minute of its last check; at 0 it drops out of the scheduler.
+ *
+ * The listing row is locked *before* counting, in its own statement: under READ COMMITTED a single
+ * UPDATE … FROM (SELECT count…) would take its snapshot before waiting for the lock and could write
+ * a stale count after a concurrent writer commits. Lock order everywhere: products row first, then
+ * its variants/watches.
  */
 export async function refreshWatcherCount(db: DbOrTx, productId: number): Promise<number> {
-  const rows = await db.execute<{ watcher_count: number }>(sql`
-    UPDATE products p
-    SET watcher_count = sub.c,
-        next_check_at = CASE
-          WHEN p.watcher_count = 0 AND sub.c > 0
-            THEN GREATEST(now(), COALESCE(p.last_checked_at, now()) + interval '60 seconds')
-          ELSE p.next_check_at
-        END,
-        updated_at = now()
-    FROM (
-      SELECT count(*)::int AS c FROM watches w
-      WHERE w.product_id = ${productId} AND w.status = 'active'
-    ) sub
-    WHERE p.id = ${productId}
-    RETURNING p.watcher_count
+  // On a transaction this is a savepoint, so the lock lives until the caller commits.
+  return db.transaction(async (tx) => {
+    const locked = await tx.select({ id: products.id }).from(products).where(eq(products.id, productId)).for("update");
+    if (!locked.length) return 0;
+    const rows = await tx.execute<{ watcher_count: number }>(sql`
+      UPDATE products p
+      SET watcher_count = sub.c,
+          next_check_at = CASE
+            WHEN p.watcher_count = 0 AND sub.c > 0
+              THEN GREATEST(now(), COALESCE(p.last_checked_at, now()) + interval '60 seconds')
+            ELSE p.next_check_at
+          END,
+          updated_at = now()
+      FROM (
+        SELECT count(*)::int AS c FROM watches w
+        WHERE w.product_id = ${productId} AND w.status = 'active'
+      ) sub
+      WHERE p.id = ${productId}
+      RETURNING p.watcher_count
+    `);
+    return rows[0]?.watcher_count ?? 0;
+  });
+}
+
+/**
+ * Safety net run periodically by the worker: fix any listing whose watcher_count disagrees with
+ * its active watches (each fix goes through refreshWatcherCount's locking). Returns the ids fixed.
+ */
+export async function reconcileWatcherCounts(db: Database, limit = 500): Promise<number[]> {
+  const drifted = await db.execute<{ id: number }>(sql`
+    SELECT p.id FROM products p
+    LEFT JOIN (
+      SELECT product_id, count(*)::int AS n FROM ${watches} WHERE status = 'active' GROUP BY product_id
+    ) c ON c.product_id = p.id
+    WHERE p.watcher_count <> COALESCE(c.n, 0)
+    LIMIT ${limit}
   `);
-  return rows[0]?.watcher_count ?? 0;
+  const fixed: number[] = [];
+  for (const { id } of drifted) {
+    await refreshWatcherCount(db, Number(id));
+    fixed.push(Number(id));
+  }
+  return fixed;
 }

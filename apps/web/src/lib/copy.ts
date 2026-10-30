@@ -11,9 +11,18 @@ export interface ErrorCopy {
   stores?: boolean;
 }
 
-export function hostOf(url: string): string | null {
+const URLISH = /^(https?:\/\/)?(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+)(:\d+)?([/?#]|$)/i;
+
+/**
+ * Host of the first link-looking word in pasted text ("Check this out! https://…"), or null.
+ * Words are pre-filtered because server (Node) and browser URL parsers disagree on junk like
+ * "not a link", which would otherwise cause a hydration mismatch.
+ */
+export function hostOf(text: string): string | null {
+  const word = text.trim().split(/\s+/).find((w) => URLISH.test(w));
+  if (!word) return null;
   try {
-    const u = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+    const u = new URL(/^https?:\/\//i.test(word) ? word : `https://${word}`);
     return u.hostname.replace(/^www\./, "");
   } catch {
     return null;

@@ -1,0 +1,166 @@
+// Every DB row -> API DTO conversion lives here, so the wire format is defined in one place.
+import { notificationRedirectPath, productRedirectPath } from "@aagaya/shared";
+import type { DemoProduct, Notification, Product, StockEvent, Store, User, Variant, Watch } from "@aagaya/db";
+import type {
+  DemoProductDTO,
+  NotificationDTO,
+  OutboxItemDTO,
+  ProductDTO,
+  ProductSummaryDTO,
+  StockEventDTO,
+  StoreDTO,
+  UserDTO,
+  VariantDTO,
+  WatchDTO,
+} from "@/lib/contracts";
+import { appUrl, demoStoreBaseUrl } from "./config";
+
+export type BuySource = Parameters<typeof productRedirectPath>[1];
+
+export const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
+
+export function toStoreDTO(s: Store): StoreDTO {
+  return {
+    slug: s.slug,
+    name: s.name,
+    domain: s.domain,
+    adapter: s.adapter,
+    logoUrl: s.logoUrl,
+    accentColor: s.accentColor,
+  };
+}
+
+export function toVariantDTO(v: Variant, watcherCount: number): VariantDTO {
+  return {
+    id: v.id,
+    sizeLabel: v.sizeLabel,
+    colorLabel: v.colorLabel,
+    inStock: v.inStock,
+    isActive: v.isActive,
+    stockQty: v.stockQty,
+    pricePaise: v.pricePaise,
+    mrpPaise: v.mrpPaise,
+    restockCount: v.restockCount,
+    lastInStockAt: iso(v.lastInStockAt),
+    lastOutOfStockAt: iso(v.lastOutOfStockAt),
+    watcherCount,
+  };
+}
+
+export const buyUrl = (productId: number, source: BuySource) => `${appUrl()}${productRedirectPath(productId, source)}`;
+
+export function toProductSummaryDTO(p: Product, store: Store, source: BuySource): ProductSummaryDTO {
+  return {
+    id: p.id,
+    title: p.title,
+    brand: p.brand,
+    imageUrl: p.imageUrl,
+    colorLabel: p.colorLabel,
+    url: p.url,
+    buyUrl: buyUrl(p.id, source),
+    pricePaise: p.pricePaise,
+    mrpPaise: p.mrpPaise,
+    status: p.status,
+    store: toStoreDTO(store),
+  };
+}
+
+/** Store order: smallest size first. */
+export const byStoreOrder = (a: Variant, b: Variant) => a.sortOrder - b.sortOrder || a.id - b.id;
+
+export function toProductDTO(
+  p: Product,
+  store: Store,
+  variants: Variant[],
+  watchersByVariant: ReadonlyMap<number, number>,
+  source: BuySource,
+): ProductDTO {
+  const vs = [...variants].sort(byStoreOrder).map((v) => toVariantDTO(v, watchersByVariant.get(v.id) ?? 0));
+  return {
+    ...toProductSummaryDTO(p, store, source),
+    watcherCount: vs.reduce((sum, v) => sum + v.watcherCount, 0),
+    lastCheckedAt: iso(p.lastCheckedAt),
+    variants: vs,
+  };
+}
+
+export function toStockEventDTO(e: StockEvent, sizeLabel: string | null): StockEventDTO {
+  return {
+    id: e.id,
+    type: e.type,
+    variantId: e.variantId,
+    sizeLabel,
+    oldPricePaise: e.oldPricePaise,
+    newPricePaise: e.newPricePaise,
+    createdAt: e.createdAt.toISOString(),
+  };
+}
+
+export function toUserDTO(u: User, pushSubscriptions: number): UserDTO {
+  return {
+    id: u.id,
+    phone: u.phone,
+    name: u.name,
+    email: u.email,
+    whatsappOptIn: u.whatsappOptIn,
+    emailOptIn: u.emailOptIn,
+    telegramLinked: u.telegramChatId !== null,
+    telegramUsername: u.telegramUsername,
+    pushSubscriptions,
+    isAdmin: u.isAdmin,
+    createdAt: u.createdAt.toISOString(),
+  };
+}
+
+export function toWatchDTO(w: Watch, product: ProductSummaryDTO, variant: VariantDTO): WatchDTO {
+  return {
+    id: w.id,
+    status: w.status,
+    maxPricePaise: w.maxPricePaise,
+    createdAt: w.createdAt.toISOString(),
+    notifiedAt: iso(w.notifiedAt),
+    notifyCount: w.notifyCount,
+    product,
+    variant,
+  };
+}
+
+export function toNotificationDTO(n: Notification): NotificationDTO {
+  return {
+    id: n.id,
+    channel: n.channel,
+    status: n.status,
+    title: n.title,
+    body: n.body,
+    // The worker stores the tracking link; fall back to it for rows written without one.
+    url: n.url ?? (n.productId !== null ? notificationRedirectPath(n.id) : null),
+    imageUrl: n.imageUrl,
+    productId: n.productId,
+    createdAt: n.createdAt.toISOString(),
+    sentAt: iso(n.sentAt),
+    readAt: iso(n.readAt),
+  };
+}
+
+export function toOutboxItemDTO(n: Notification, userPhone: string | null): OutboxItemDTO {
+  return { ...toNotificationDTO(n), userPhone, provider: n.provider, error: n.error, attempts: n.attempts };
+}
+
+const absolute = (base: string, pathOrUrl: string) => (pathOrUrl.startsWith("/") ? `${base}${pathOrUrl}` : pathOrUrl);
+
+export function toDemoProductDTO(d: DemoProduct): DemoProductDTO {
+  const base = demoStoreBaseUrl();
+  return {
+    id: d.id,
+    title: d.title,
+    brand: d.brand,
+    // Absolute, like a real store's CDN URL, so it also works inside WhatsApp / push / email.
+    imageUrl: absolute(base, d.imageUrl),
+    colorLabel: d.colorLabel,
+    pricePaise: d.pricePaise,
+    mrpPaise: d.mrpPaise,
+    sizes: d.sizes.map((s) => ({ label: s.label, inStock: s.inStock, qty: s.qty })),
+    url: `${base}/demo-store/p/${encodeURIComponent(d.id)}`,
+    updatedAt: d.updatedAt.toISOString(),
+  };
+}

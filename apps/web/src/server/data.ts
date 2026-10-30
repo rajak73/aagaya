@@ -1,5 +1,6 @@
-// TODO(web-backend agent): implement. Signatures are fixed; the frontend imports these in server components.
-// Each mirrors a public API route so pages can render on the server without an HTTP round trip.
+// Server-component data access. Each mirrors a public API route so pages can render on the
+// server without an HTTP round trip; the route handlers call the same services.
+import { getDb } from "@aagaya/db";
 import type {
   ChannelStatusDTO,
   DemoProductDTO,
@@ -7,35 +8,37 @@ import type {
   PublicStatsDTO,
   StoreDTO,
 } from "@/lib/contracts";
+import * as demo from "./demo-store";
+import * as products from "./products";
+import * as stats from "./stats";
 
 /** Same as GET /api/products/:id. Null if the product doesn't exist. */
 export async function getProductPage(productId: number): Promise<ProductPageDTO | null> {
-  void productId;
-  return null;
+  if (!Number.isSafeInteger(productId) || productId <= 0) return null;
+  return products.getProductPage(getDb(), productId);
 }
 
 /** Same as GET /api/stats/public. */
 export async function getPublicStats(): Promise<PublicStatsDTO> {
-  return { productsTracked: 0, activeWatches: 0, restocksDetected: 0, alertsSent: 0 };
+  return stats.getPublicStats(getDb());
 }
 
 /** Same as GET /api/stores. Enabled stores, demo store last. */
 export async function listSupportedStores(): Promise<StoreDTO[]> {
-  return [];
+  return stats.listSupportedStores(getDb());
 }
 
 /** Same as GET /api/channels. */
 export async function getChannelStatus(): Promise<ChannelStatusDTO> {
-  return { whatsapp: false, telegram: false, email: false, webpush: false, telegramBotUsername: null };
+  return stats.getChannelStatus();
 }
 
 /** Same as GET /api/demo-store/products. */
 export async function listDemoProducts(): Promise<DemoProductDTO[]> {
-  return [];
+  return demo.listDemoProducts(getDb());
 }
 
 /** Same as GET /api/demo-store/products/:id. */
 export async function getDemoProduct(id: string): Promise<DemoProductDTO | null> {
-  void id;
-  return null;
+  return demo.getDemoProduct(getDb(), id);
 }

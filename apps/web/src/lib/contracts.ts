@@ -1,0 +1,354 @@
+/**
+ * Web API contract shared by the frontend (pages/components) and the backend (route handlers).
+ * Do not change shapes unilaterally: both sides are built against this file.
+ *
+ * Conventions
+ * - JSON in, JSON out. Dates are ISO-8601 strings. Money is integer paise.
+ * - Success responses are the documented object. Errors are `ApiError` with a matching HTTP status.
+ * - Auth is an httpOnly session cookie (SESSION_COOKIE from @aagaya/shared); endpoints marked
+ *   [auth] return 401 UNAUTHORIZED without it. [admin] additionally needs user.isAdmin.
+ *
+ * Endpoints
+ *   GET    /api/stores                      -> { stores: StoreDTO[] }                     supported stores (landing)
+ *   GET    /api/stats/public                -> PublicStatsDTO                             landing counters
+ *   GET    /api/channels                    -> ChannelStatusDTO                           which channels are live vs dev outbox
+ *   POST   /api/products/resolve            ResolveBody -> { product: ProductDTO }        paste-a-link; deduped + cached
+ *   GET    /api/products/:id                -> ProductPageDTO                             public product page data
+ *
+ *   POST   /api/auth/otp/request            OtpRequestBody -> OtpRequestResponse
+ *   POST   /api/auth/otp/verify             OtpVerifyBody -> { user: UserDTO }            sets the session cookie
+ *   POST   /api/auth/logout                 -> { ok: true }
+ *   GET    /api/me                          -> { user: UserDTO | null }                   never 401
+ *   PATCH  /api/me                  [auth]  UpdateMeBody -> { user: UserDTO }
+ *
+ *   GET    /api/watches             [auth]  -> { watches: WatchDTO[] }                    newest first, excludes cancelled
+ *   POST   /api/watches             [auth]  CreateWatchesBody -> { watches: WatchDTO[] }  idempotent per (user, variant)
+ *   PATCH  /api/watches/:id         [auth]  UpdateWatchBody -> { watch: WatchDTO }        pause / resume / re-arm / price
+ *   DELETE /api/watches/:id         [auth]  -> { ok: true }                               soft delete (status cancelled)
+ *
+ *   GET    /api/notifications       [auth]  ?cursor=<id> -> NotificationsPageDTO          in-app channel only, newest first
+ *   POST   /api/notifications/read  [auth]  MarkReadBody -> { ok: true, unreadCount: number }
+ *
+ *   GET    /api/push/vapid                  -> { publicKey: string | null }
+ *   POST   /api/push/subscribe      [auth]  PushSubscribeBody -> { ok: true }
+ *   POST   /api/push/unsubscribe    [auth]  PushUnsubscribeBody -> { ok: true }
+ *   POST   /api/telegram/link       [auth]  -> { url: string }                            t.me deep link; 503 CHANNEL_NOT_CONFIGURED if no bot
+ *   POST   /api/telegram/unlink     [auth]  -> { user: UserDTO }
+ *
+ *   GET    /r/n/:notificationId             302 -> store (affiliate-wrapped); logs a click, marks in-app notification read
+ *   GET    /r/p/:productId?s=<ClickSource>  302 -> store (affiliate-wrapped); logs a click
+ *
+ *   GET    /api/demo-store/products         -> { products: DemoProductDTO[] }
+ *   GET    /api/demo-store/products/:id     -> DemoProductDTO                             what the demo adapter fetches
+ *   PATCH  /api/demo-store/products/:id     DemoUpdateBody -> DemoProductDTO              toggles stock/price; triggers an immediate check
+ *
+ *   GET    /api/dev/outbox                  -> { items: OutboxItemDTO[] }                 404 in production; every channel's messages
+ *   GET    /api/admin/stats         [admin] -> AdminStatsDTO
+ *   POST   /api/admin/products/:id/check [admin] -> { ok: true }                         enqueue an immediate check
+ */
+import { z } from "zod";
+import type {
+  ClickSource,
+  NotificationChannel,
+  NotificationStatus,
+  ProductStatus,
+  StockEventType,
+  StoreAdapterId,
+  WatchStatus,
+} from "@aagaya/shared";
+
+export type { ClickSource };
+
+// ---------------------------------------------------------------- DTOs
+
+export interface StoreDTO {
+  slug: string;
+  name: string;
+  domain: string;
+  adapter: StoreAdapterId;
+  logoUrl: string | null;
+  accentColor: string | null;
+}
+
+export interface VariantDTO {
+  id: number;
+  sizeLabel: string;
+  colorLabel: string | null;
+  inStock: boolean;
+  /** False if the size vanished from the listing (treated as out of stock). */
+  isActive: boolean;
+  stockQty: number | null;
+  pricePaise: number | null;
+  mrpPaise: number | null;
+  restockCount: number;
+  lastInStockAt: string | null;
+  lastOutOfStockAt: string | null;
+  /** Active watches on this size, for social proof ("12 people waiting"). */
+  watcherCount: number;
+}
+
+export interface ProductSummaryDTO {
+  id: number;
+  title: string;
+  brand: string | null;
+  imageUrl: string | null;
+  colorLabel: string | null;
+  /** Canonical store URL (display only). */
+  url: string;
+  /** Tracking redirect to the store; use this for every "Buy" button. */
+  buyUrl: string;
+  pricePaise: number | null;
+  mrpPaise: number | null;
+  status: ProductStatus;
+  store: StoreDTO;
+}
+
+export interface ProductDTO extends ProductSummaryDTO {
+  /** Active watches across all sizes. */
+  watcherCount: number;
+  lastCheckedAt: string | null;
+  /** Sorted in store order (smallest size first). */
+  variants: VariantDTO[];
+}
+
+export interface StockEventDTO {
+  id: number;
+  type: StockEventType;
+  variantId: number | null;
+  sizeLabel: string | null;
+  oldPricePaise: number | null;
+  newPricePaise: number | null;
+  createdAt: string;
+}
+
+export interface ProductPageDTO {
+  product: ProductDTO;
+  /** Most recent first, max 50. */
+  history: StockEventDTO[];
+  restockInsight: {
+    totalRestocks: number;
+    lastRestockAt: string | null;
+    /** Mean gap between consecutive restocks of any size, in days (1 decimal); null with < 2 restocks. */
+    avgDaysBetweenRestocks: number | null;
+  };
+}
+
+export interface UserDTO {
+  id: string;
+  phone: string | null;
+  name: string | null;
+  email: string | null;
+  whatsappOptIn: boolean;
+  emailOptIn: boolean;
+  telegramLinked: boolean;
+  telegramUsername: string | null;
+  /** Number of browsers with web push enabled. */
+  pushSubscriptions: number;
+  isAdmin: boolean;
+  createdAt: string;
+}
+
+export interface WatchDTO {
+  id: number;
+  status: WatchStatus;
+  maxPricePaise: number | null;
+  createdAt: string;
+  notifiedAt: string | null;
+  notifyCount: number;
+  product: ProductSummaryDTO;
+  variant: VariantDTO;
+}
+
+export interface NotificationDTO {
+  id: number;
+  channel: NotificationChannel;
+  status: NotificationStatus;
+  title: string;
+  body: string;
+  /** Tracking redirect (/r/n/:id). */
+  url: string | null;
+  imageUrl: string | null;
+  productId: number | null;
+  createdAt: string;
+  sentAt: string | null;
+  readAt: string | null;
+}
+
+export interface NotificationsPageDTO {
+  notifications: NotificationDTO[];
+  unreadCount: number;
+  /** Pass as ?cursor= to get older items; null when there are no more. */
+  nextCursor: number | null;
+}
+
+export interface PublicStatsDTO {
+  productsTracked: number;
+  activeWatches: number;
+  restocksDetected: number;
+  alertsSent: number;
+}
+
+/** true = really delivered by that provider; false = messages land in the dev outbox only. */
+export interface ChannelStatusDTO {
+  whatsapp: boolean;
+  telegram: boolean;
+  email: boolean;
+  webpush: boolean;
+  telegramBotUsername: string | null;
+}
+
+export interface OtpRequestResponse {
+  ok: true;
+  /** Seconds before another code may be requested. */
+  resendInSec: number;
+  /** Only outside production when WhatsApp isn't configured, so the flow is testable locally. */
+  devCode?: string;
+}
+
+export interface DemoSizeDTO {
+  label: string;
+  inStock: boolean;
+  qty: number;
+}
+
+export interface DemoProductDTO {
+  id: string;
+  title: string;
+  brand: string;
+  imageUrl: string;
+  colorLabel: string | null;
+  pricePaise: number;
+  mrpPaise: number;
+  sizes: DemoSizeDTO[];
+  /** Public demo listing URL (`${DEMO_STORE_BASE_URL}/demo-store/p/:id`): paste this into AaGaya. */
+  url: string;
+  updatedAt: string;
+}
+
+export interface OutboxItemDTO extends NotificationDTO {
+  userPhone: string | null;
+  provider: string | null;
+  error: string | null;
+  attempts: number;
+}
+
+export interface AdminStatsDTO {
+  totals: {
+    users: number;
+    productsTracked: number;
+    activeWatches: number;
+    restocks24h: number;
+    notificationsSent24h: number;
+    clicks24h: number;
+  };
+  checks: { dueNow: number; failing: number; blocked: number; notFound: number };
+  byStore: { slug: string; name: string; products: number; watchers: number; failing: number }[];
+  byChannel: { channel: NotificationChannel; sent: number; failed: number; pending: number }[];
+  topProducts: {
+    id: number;
+    title: string;
+    imageUrl: string | null;
+    storeName: string;
+    watcherCount: number;
+    restockCount: number;
+  }[];
+  recentFailures: {
+    productId: number;
+    title: string;
+    storeName: string;
+    lastError: string | null;
+    consecutiveFailures: number;
+    lastCheckedAt: string | null;
+  }[];
+  queues: { name: string; waiting: number; active: number; delayed: number; failed: number }[];
+}
+
+// ---------------------------------------------------------------- request bodies
+
+export const ResolveBody = z.object({ url: z.string().trim().min(1).max(2000) });
+export type ResolveBody = z.infer<typeof ResolveBody>;
+
+export const OtpRequestBody = z.object({ phone: z.string().trim().min(6).max(20) });
+export type OtpRequestBody = z.infer<typeof OtpRequestBody>;
+
+export const OtpVerifyBody = z.object({
+  phone: z.string().trim().min(6).max(20),
+  code: z.string().regex(/^\d{6}$/),
+});
+export type OtpVerifyBody = z.infer<typeof OtpVerifyBody>;
+
+/**
+ * A size can be watched if it is out of stock, or (price alert) if maxPricePaise is set below its
+ * current price. Re-posting an existing watch re-arms it (status -> active) and updates maxPricePaise.
+ */
+export const CreateWatchesBody = z.object({
+  productId: z.number().int().positive(),
+  variantIds: z.array(z.number().int().positive()).min(1).max(20),
+  maxPricePaise: z.number().int().positive().nullable().optional(),
+});
+export type CreateWatchesBody = z.infer<typeof CreateWatchesBody>;
+
+/** status "active" on a notified/paused watch re-arms it. */
+export const UpdateWatchBody = z
+  .object({
+    status: z.enum(["active", "paused"]).optional(),
+    maxPricePaise: z.number().int().positive().nullable().optional(),
+  })
+  .refine((b) => b.status !== undefined || b.maxPricePaise !== undefined, "nothing to update");
+export type UpdateWatchBody = z.infer<typeof UpdateWatchBody>;
+
+export const UpdateMeBody = z.object({
+  name: z.string().trim().max(60).nullable().optional(),
+  email: z.email().nullable().optional(),
+  whatsappOptIn: z.boolean().optional(),
+  emailOptIn: z.boolean().optional(),
+});
+export type UpdateMeBody = z.infer<typeof UpdateMeBody>;
+
+export const PushSubscribeBody = z.object({
+  endpoint: z.url(),
+  keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
+});
+export type PushSubscribeBody = z.infer<typeof PushSubscribeBody>;
+
+export const PushUnsubscribeBody = z.object({ endpoint: z.string().min(1) });
+export type PushUnsubscribeBody = z.infer<typeof PushUnsubscribeBody>;
+
+export const MarkReadBody = z.union([
+  z.object({ ids: z.array(z.number().int().positive()).min(1).max(200) }),
+  z.object({ all: z.literal(true) }),
+]);
+export type MarkReadBody = z.infer<typeof MarkReadBody>;
+
+export const DemoUpdateBody = z
+  .object({
+    sizes: z
+      .array(z.object({ label: z.string().min(1), inStock: z.boolean(), qty: z.number().int().min(0).optional() }))
+      .optional(),
+    pricePaise: z.number().int().positive().optional(),
+  })
+  .refine((b) => b.sizes !== undefined || b.pricePaise !== undefined, "nothing to update");
+export type DemoUpdateBody = z.infer<typeof DemoUpdateBody>;
+
+// ---------------------------------------------------------------- errors
+
+export type ApiErrorCode =
+  | "BAD_REQUEST" // 400 body failed validation
+  | "UNAUTHORIZED" // 401
+  | "FORBIDDEN" // 403
+  | "NOT_FOUND" // 404
+  | "RATE_LIMITED" // 429
+  | "INVALID_URL" // 400 no link found in the pasted text
+  | "UNSUPPORTED_STORE" // 422 link is from a store we don't support
+  | "PRODUCT_NOT_FOUND" // 404 store says the listing doesn't exist
+  | "STORE_BLOCKED" // 503 store is blocking us right now; try again later
+  | "UPSTREAM_ERROR" // 502 store fetch failed / unparseable
+  | "NOT_WATCHABLE" // 422 size is in stock and no price target was given
+  | "OTP_INVALID" // 400
+  | "OTP_EXPIRED" // 400 expired or too many attempts; request a new code
+  | "CHANNEL_NOT_CONFIGURED" // 503
+  | "INTERNAL"; // 500
+
+export interface ApiError {
+  error: { code: ApiErrorCode; message: string };
+}

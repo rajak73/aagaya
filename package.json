@@ -1,0 +1,32 @@
+{
+  "name": "aagaya",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter web --filter worker dev",
+    "dev:web": "pnpm --filter web dev",
+    "dev:worker": "pnpm --filter worker dev",
+    "services:up": "docker compose up -d --wait",
+    "services:down": "docker compose down",
+    "db:generate": "pnpm --filter @aagaya/db generate",
+    "db:migrate": "pnpm --filter @aagaya/db migrate",
+    "db:seed": "pnpm --filter @aagaya/db seed",
+    "db:studio": "pnpm --filter @aagaya/db studio",
+    "setup": "pnpm install && pnpm services:up && pnpm db:migrate && pnpm db:seed",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "dotenv": "^18.0.9",
+    "drizzle-kit": "^0.31",
+    "playwright": "^1.56",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vitest": "^5.0.5"
+  }
+}

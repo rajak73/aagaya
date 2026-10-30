@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Monsoon Shell Jacket in olive">
+  <rect width="800" height="800" fill="#e2eee8"/>
+  <circle cx="400" cy="410" r="290" fill="#c9e0d6"/>
+  <circle cx="400" cy="410" r="290" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-dasharray="2 16" stroke-linecap="round" opacity=".35"/>
+  <!-- raindrops -->
+  <g fill="#6aa6c4" stroke="#1b1b1b" stroke-width="4" stroke-linejoin="round">
+    <path d="M140 170c10 16 18 26 18 36a18 18 0 0 1-36 0c0-10 8-20 18-36z"/>
+    <path d="M668 220c8 12 14 20 14 28a14 14 0 0 1-28 0c0-8 6-16 14-28z"/>
+    <path d="M690 560c8 12 14 20 14 28a14 14 0 0 1-28 0c0-8 6-16 14-28z"/>
+    <path d="M110 520c7 11 12 18 12 25a12 12 0 0 1-24 0c0-7 5-14 12-25z"/>
+  </g>
+  <g fill="#1b1b1b">
+    <path d="M628 128l7 19 19 7-19 7-7 19-7-19-19-7 19-7z"/>
+  </g>
+
+  <ellipse cx="400" cy="684" rx="230" ry="18" fill="#1b1b1b" opacity=".14"/>
+  <g stroke="#1b1b1b" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- hood -->
+    <path d="M300 236c-6-80 46-118 100-118s106 38 100 118z" fill="#5d6a30"/>
+    <path d="M330 232c0-56 30-82 70-82s70 26 70 82z" fill="#3e4721"/>
+    <!-- sleeves -->
+    <path d="M286 232l-76 46c-30 80-46 190-52 300l72 10 50 52z" fill="#6f7d3c"/>
+    <path d="M514 232l76 46c30 80 46 190 52 300l-72 10-50 52z" fill="#6f7d3c"/>
+    <!-- cuffs -->
+    <path d="M158 578l72 10-4 34-72-10z" fill="#4f5a28"/>
+    <path d="M642 578l-72 10 4 34 72-10z" fill="#4f5a28"/>
+    <!-- body -->
+    <path d="M286 232c40 14 188 14 228 0l12 210 4 210c-80 18-250 18-330 0l4-210z" fill="#6f7d3c"/>
+    <!-- hem band -->
+    <path d="M200 618c84 18 316 18 400 0l2 34c-82 18-322 18-404 0z" fill="#4f5a28"/>
+    <!-- chest pocket flaps -->
+    <path d="M300 340h76v34h-76z" fill="#5d6a30"/>
+    <path d="M424 340h76v34h-76z" fill="#5d6a30"/>
+    <!-- lower pockets -->
+    <path d="M300 500l70-6v62l-70 6z" fill="#5d6a30"/>
+    <path d="M500 500l-70-6v62l70 6z" fill="#5d6a30"/>
+  </g>
+  <!-- zip -->
+  <path d="M400 246v404" stroke="#1b1b1b" stroke-width="7" stroke-linecap="round"/>
+  <path d="M400 252v392" stroke="#d6dcc0" stroke-width="3" stroke-dasharray="4 6"/>
+  <rect x="390" y="300" width="20" height="34" rx="6" fill="#d6dcc0" stroke="#1b1b1b" stroke-width="5"/>
+  <!-- hood drawcords -->
+  <g stroke="#1b1b1b" stroke-width="5" stroke-linecap="round" fill="#d6dcc0">
+    <path d="M370 240v62" fill="none"/>
+    <path d="M430 240v62" fill="none"/>
+    <rect x="362" y="298" width="16" height="22" rx="6"/>
+    <rect x="422" y="298" width="16" height="22" rx="6"/>
+  </g>
+  <!-- seams + shine -->
+  <g fill="none" stroke="#1b1b1b" stroke-width="3" stroke-dasharray="9 9" opacity=".45">
+    <path d="M296 420c60 8 148 8 208 0"/>
+    <path d="M238 300c-14 70-24 150-30 240"/>
+    <path d="M562 300c14 70 24 150 30 240"/>
+  </g>
+  <path d="M318 268c-4 50-6 110-8 170" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".3"/>
+  <path d="M232 306c-10 40-16 80-20 120" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".3"/>
+  <!-- brand tab -->
+  <path d="M476 380h22v16h-22z" fill="#c6ff3d" stroke="#1b1b1b" stroke-width="4"/>
+</svg>

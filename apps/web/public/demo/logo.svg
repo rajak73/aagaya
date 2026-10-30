@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="AaGaya Demo Store">
+  <rect width="120" height="120" rx="28" fill="#121210"/>
+  <g stroke="#121210" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M44 44v-6a16 16 0 0 1 32 0v6" fill="none" stroke="#c6ff3d" stroke-width="7"/>
+    <path d="M28 46h64l-6 50H34z" fill="#c6ff3d"/>
+  </g>
+  <path fill-rule="evenodd" d="M44 88l11-32h10l11 32h-9l-2-6H55l-2 6zm13-13h6l-3-10z" fill="#121210"/>
+  <circle cx="92" cy="30" r="9" fill="#ff5a36" stroke="#121210" stroke-width="4"/>
+</svg>

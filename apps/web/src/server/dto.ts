@@ -63,6 +63,7 @@ export function toProductSummaryDTO(p: Product, store: Store, source: BuySource)
     mrpPaise: p.mrpPaise,
     status: p.status,
     store: toStoreDTO(store),
+    lastCheckedAt: iso(p.lastCheckedAt),
   };
 }
 
@@ -80,7 +81,6 @@ export function toProductDTO(
   return {
     ...toProductSummaryDTO(p, store, source),
     watcherCount: vs.reduce((sum, v) => sum + v.watcherCount, 0),
-    lastCheckedAt: iso(p.lastCheckedAt),
     variants: vs,
   };
 }

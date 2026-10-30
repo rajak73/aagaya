@@ -49,8 +49,29 @@
  *   GET    /api/dev/outbox                  -> { items: OutboxItemDTO[] }                 404 in production; every channel's messages
  *   GET    /api/admin/stats         [admin] -> AdminStatsDTO
  *   POST   /api/admin/products/:id/check [admin] -> { ok: true }                         enqueue an immediate check
+ *
+ *   Launch mode (LAUNCH_MODE env, default "waitlist"): while in waitlist mode, resolving or watching
+ *   a non-demo store is admin-only — everyone else gets 403 WAITLIST_ONLY (the UI turns that into a
+ *   "join the waitlist" CTA with the link prefilled). The demo store works for everyone. The root
+ *   layout passes { launchMode, waitlistGoal } to the client via AppConfig.
+ *
+ *   GET    /api/waitlist/stats              -> WaitlistStatsDTO                           public
+ *   POST   /api/waitlist                    JoinWaitlistBody -> JoinWaitlistResponse      sets the WAITLIST_COOKIE
+ *   GET    /api/waitlist/me                 -> { entry: WaitlistMeDTO | null }            from the cookie
+ *   PATCH  /api/waitlist/me                 WaitlistSurveyBody -> { entry: WaitlistMeDTO } cookie required (401)
+ *   GET    /api/admin/waitlist      [admin] -> AdminWaitlistDTO
+ *   GET    /api/admin/waitlist/export [admin] -> text/csv (all entries)
+ *   POST   /api/admin/waitlist/:id/invite [admin] -> { ok: true }                         marks invitedAt
  */
 import { z } from "zod";
+import {
+  SOLD_OUT_FREQUENCIES,
+  WAITLIST_STORE_OPTIONS,
+  WOULD_PAY_OPTIONS,
+  type LaunchMode,
+  type SoldOutFrequency,
+  type WouldPay,
+} from "@aagaya/shared";
 import type {
   ClickSource,
   NotificationChannel,
@@ -61,7 +82,7 @@ import type {
   WatchStatus,
 } from "@aagaya/shared";
 
-export type { ClickSource };
+export type { ClickSource, LaunchMode, SoldOutFrequency, WouldPay };
 
 // ---------------------------------------------------------------- DTOs
 
@@ -284,6 +305,80 @@ export interface AdminStatsDTO {
   requestedStores: { domain: string; requests: number; lastRequestedAt: string }[];
 }
 
+// ---------------------------------------------------------------- waitlist
+
+export interface WaitlistStatsDTO {
+  total: number;
+  goal: number;
+  /** max(0, goal - total) */
+  foundingSpotsLeft: number;
+}
+
+/** The visitor's own entry. Never exposes other people's data. */
+export interface WaitlistMeDTO {
+  /**
+   * 1-based rank by score = id - WAITLIST_REFERRAL_BONUS * referralCount (ties: lower id first), so
+   * referrals move you up and others' referrals can move you down. Unique per entry.
+   */
+  position: number;
+  total: number;
+  /** position <= goal */
+  isFoundingMember: boolean;
+  referralCode: string;
+  /** `${APP_URL}/?ref=<code>` */
+  referralUrl: string;
+  referralCount: number;
+  name: string | null;
+  hasEmail: boolean;
+  stores: string[];
+  soldOutFrequency: SoldOutFrequency | null;
+  wouldPay: WouldPay | null;
+  /** True once all survey questions are answered. */
+  surveyDone: boolean;
+  joinedAt: string;
+}
+
+/**
+ * "already_joined": that phone is on the list. The entry is only returned when the caller's cookie
+ * belongs to it (so typing someone else's number reveals nothing).
+ */
+export interface JoinWaitlistResponse {
+  status: "joined" | "already_joined";
+  entry: WaitlistMeDTO | null;
+}
+
+export interface AdminWaitlistDTO {
+  goal: number;
+  totals: { total: number; today: number; last7d: number; viaReferral: number; invited: number; surveyed: number };
+  /** Last 30 days, oldest first, IST dates (YYYY-MM-DD), zero-filled. */
+  daily: { date: string; count: number }[];
+  sources: { source: string; count: number }[];
+  topReferrers: { id: number; name: string | null; phoneMasked: string; referralCount: number }[];
+  stores: { store: string; label: string; supported: boolean; count: number }[];
+  soldOutFrequency: { value: SoldOutFrequency; count: number }[];
+  wouldPay: { value: WouldPay; count: number }[];
+  /** Hosts of pasted "what are you waiting for" links, most requested first. */
+  wantedDomains: { domain: string; count: number }[];
+  /** Validation targets the founder agreed on; `actual` is a count or a 0–1 ratio per `kind`. */
+  scorecard: { key: string; label: string; kind: "count" | "ratio"; target: number; actual: number; met: boolean }[];
+  /** Newest 100. */
+  recent: {
+    id: number;
+    name: string | null;
+    phoneMasked: string;
+    email: string | null;
+    source: string;
+    referralCount: number;
+    position: number;
+    wantedUrl: string | null;
+    stores: string[];
+    soldOutFrequency: SoldOutFrequency | null;
+    wouldPay: WouldPay | null;
+    createdAt: string;
+    invitedAt: string | null;
+  }[];
+}
+
 // ---------------------------------------------------------------- request bodies
 
 export const ResolveBody = z.object({ url: z.string().trim().min(1).max(2000) });
@@ -359,6 +454,33 @@ export const DemoUpdateBody = z
   .refine((b) => b.sizes !== undefined || b.pricePaise !== undefined, "nothing to update");
 export type DemoUpdateBody = z.infer<typeof DemoUpdateBody>;
 
+const UtmValue = z.string().trim().max(100);
+
+export const JoinWaitlistBody = z.object({
+  phone: z.string().trim().min(6).max(20),
+  name: z.string().trim().max(60).optional(),
+  email: z.email().max(200).optional(),
+  /** Product link they're waiting for; any store (unsupported ones are demand signal). */
+  wantedUrl: z.string().trim().max(2000).optional(),
+  /** Referral code from ?ref= */
+  ref: z.string().trim().max(32).optional(),
+  utm: z.object({ source: UtmValue.optional(), medium: UtmValue.optional(), campaign: UtmValue.optional() }).optional(),
+  /** Honeypot: real users never fill it; a non-empty value is silently treated as a bot. */
+  website: z.string().max(200).optional(),
+});
+export type JoinWaitlistBody = z.infer<typeof JoinWaitlistBody>;
+
+export const WaitlistSurveyBody = z
+  .object({
+    name: z.string().trim().max(60).nullable().optional(),
+    email: z.email().max(200).nullable().optional(),
+    stores: z.array(z.enum(WAITLIST_STORE_OPTIONS.map((o) => o.id) as [string, ...string[]])).max(16).optional(),
+    soldOutFrequency: z.enum(SOLD_OUT_FREQUENCIES).optional(),
+    wouldPay: z.enum(WOULD_PAY_OPTIONS).optional(),
+  })
+  .refine((b) => Object.values(b).some((v) => v !== undefined), "nothing to update");
+export type WaitlistSurveyBody = z.infer<typeof WaitlistSurveyBody>;
+
 // ---------------------------------------------------------------- errors
 
 export type ApiErrorCode =
@@ -376,6 +498,7 @@ export type ApiErrorCode =
   | "OTP_INVALID" // 400
   | "OTP_EXPIRED" // 400 expired or too many attempts; request a new code
   | "CHANNEL_NOT_CONFIGURED" // 503
+  | "WAITLIST_ONLY" // 403 pre-launch: real stores are admin-only; join the waitlist
   | "INTERNAL"; // 500
 
 export interface ApiError {

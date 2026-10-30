@@ -28,6 +28,10 @@ const EnvSchema = z.object({
    * only for a localhost APP_URL unless forced with DEV_TOOLS=1.
    */
   DEV_TOOLS: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["0", "1"]).optional()),
+  /** "waitlist" until launch: only admins can track real stores; everyone can join the waitlist and try the demo. */
+  LAUNCH_MODE: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["waitlist", "open"]).default("waitlist")),
+  /** Size of the founding cohort shown on the waitlist ("Founding 100"). */
+  WAITLIST_GOAL: z.coerce.number().int().positive().default(100),
 
   WHATSAPP_TOKEN: optional(),
   WHATSAPP_PHONE_NUMBER_ID: optional(),

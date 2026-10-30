@@ -15,6 +15,7 @@ export const ERROR_STATUS: Record<ApiErrorCode, number> = {
   OTP_INVALID: 400,
   OTP_EXPIRED: 400,
   CHANNEL_NOT_CONFIGURED: 503,
+  WAITLIST_ONLY: 403,
   INTERNAL: 500,
 };
 
@@ -33,6 +34,7 @@ const DEFAULT_MESSAGE: Record<ApiErrorCode, string> = {
   OTP_INVALID: "Wrong code",
   OTP_EXPIRED: "That code has expired, request a new one",
   CHANNEL_NOT_CONFIGURED: "This channel isn't set up yet",
+  WAITLIST_ONLY: "AaGaya is in private beta. Join the waitlist and we'll track this for you at launch",
   INTERNAL: "Something went wrong",
 };
 

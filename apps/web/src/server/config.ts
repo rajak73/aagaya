@@ -1,4 +1,4 @@
-import { channelConfig, getEnv, normalizeIndianPhone } from "@aagaya/shared";
+import { channelConfig, getEnv, normalizeIndianPhone, type LaunchMode } from "@aagaya/shared";
 
 // NODE_ENV, DEV_TOOLS, APP_URL, ADMIN_PHONES and CLIENT_IP_HEADER are read live (not from the cached
 // getEnv()) so tests can flip them.
@@ -61,3 +61,7 @@ export const exposeDevOtp = () => devToolsEnabled() && !channelConfig().whatsapp
 
 /** Email confirmation links are echoed back only when no email provider is configured. */
 export const exposeDevEmailLink = () => devToolsEnabled() && !channelConfig().email;
+
+/** "waitlist" until launch: real-store tracking is admin-only, the waitlist is the main CTA. */
+export const launchMode = (): LaunchMode => getEnv().LAUNCH_MODE;
+export const waitlistGoal = (): number => getEnv().WAITLIST_GOAL;

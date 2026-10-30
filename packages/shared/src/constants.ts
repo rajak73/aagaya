@@ -43,3 +43,44 @@ export const SESSION_TTL_DAYS = 30;
 export const OTP_TTL_SEC = 5 * 60;
 export const OTP_MAX_ATTEMPTS = 5;
 export const TELEGRAM_LINK_TTL_SEC = 15 * 60;
+
+// ---- launch mode & waitlist ----
+
+/** "waitlist": pre-launch validation (demo store open to all, real stores admin-only). "open": live. */
+export const LAUNCH_MODES = ["waitlist", "open"] as const;
+export type LaunchMode = (typeof LAUNCH_MODES)[number];
+
+export const WAITLIST_COOKIE = "aagaya_wl";
+/** Each friend who joins with your link moves you up this many places. */
+export const WAITLIST_REFERRAL_BONUS = 5;
+
+export const SOLD_OUT_FREQUENCIES = ["rarely", "sometimes", "often", "always"] as const;
+export type SoldOutFrequency = (typeof SOLD_OUT_FREQUENCIES)[number];
+
+/** Willingness to pay for a ₹49/month "instant alerts" plan. */
+export const WOULD_PAY_OPTIONS = ["yes", "maybe", "no"] as const;
+export type WouldPay = (typeof WOULD_PAY_OPTIONS)[number];
+
+/**
+ * "Where do you shop?" survey options. Includes stores we don't support yet on purpose: the
+ * answers tell us which store to add next.
+ */
+export const WAITLIST_STORE_OPTIONS = [
+  { id: "myntra", label: "Myntra", supported: true },
+  { id: "ajio", label: "AJIO", supported: true },
+  { id: "nike", label: "Nike", supported: false },
+  { id: "adidas", label: "Adidas", supported: false },
+  { id: "puma", label: "Puma", supported: false },
+  { id: "superkicks", label: "Superkicks", supported: true },
+  { id: "crepdogcrew", label: "Crep Dog Crew", supported: true },
+  { id: "vegnonveg", label: "VegNonVeg", supported: false },
+  { id: "snitch", label: "Snitch", supported: true },
+  { id: "souledstore", label: "The Souled Store", supported: false },
+  { id: "hm", label: "H&M", supported: false },
+  { id: "zara", label: "Zara", supported: false },
+  { id: "uniqlo", label: "Uniqlo", supported: false },
+  { id: "amazon", label: "Amazon Fashion", supported: false },
+  { id: "flipkart", label: "Flipkart", supported: false },
+  { id: "other", label: "Something else", supported: false },
+] as const;
+export type WaitlistStoreId = (typeof WAITLIST_STORE_OPTIONS)[number]["id"];

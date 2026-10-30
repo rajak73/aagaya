@@ -32,6 +32,14 @@ describe("demo adapter against a local demo-store API", () => {
         res.end("{not json");
       } else if (id === "no-sizes") sendJson(res, 200, { ...sunsetRunner, sizes: [] });
       else if (id === "crash") sendJson(res, 500, { error: { code: "INTERNAL", message: "boom" } });
+      else if (id === "moved") {
+        // Plain-http redirect on the demo host: allowed for our own demo server only.
+        res.writeHead(302, { location: "/api/demo-store/products/sunset-runner-2" });
+        res.end();
+      } else if (id === "offsite") {
+        res.writeHead(302, { location: "http://169.254.169.254/latest/meta-data/" });
+        res.end();
+      }
       else sendJson(res, 404, { error: { code: "NOT_FOUND", message: "no such product" } });
     });
   });
@@ -82,6 +90,11 @@ describe("demo adapter against a local demo-store API", () => {
     await expect(fetchProduct(fromDb, ctx())).resolves.toMatchObject({ title: "Sunset Runner 2" });
     // Without DEMO_STORE_BASE_URL in the context it falls back to the stored canonical URL.
     await expect(fetchProduct(fromDb)).resolves.toMatchObject({ title: "Sunset Runner 2" });
+  });
+
+  it("follows plain-http redirects on the demo host (exempt from https-only) but not off it", async () => {
+    await expect(fetchProduct(parse("moved"), ctx())).resolves.toMatchObject({ externalId: "moved", title: "Sunset Runner 2" });
+    await expect(fetchProduct(parse("offsite"), ctx())).rejects.toMatchObject({ kind: "blocked", message: expect.stringContaining("refused redirect off") });
   });
 
   it("never sends demo requests through the store proxy", async () => {

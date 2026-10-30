@@ -1,5 +1,5 @@
-import type { StockEventType } from "@aagaya/shared";
-import type { AlertContext, AlertKind } from "../messages";
+import type { StockEventType, StoreAdapterId } from "@aagaya/shared";
+import { displayColor, type AlertContext, type AlertKind } from "../messages";
 
 /** The listing/size/event columns both fanout and send need to describe an alert. */
 export interface AlertSource {
@@ -12,7 +12,10 @@ export interface AlertSource {
   productPricePaise: number | null;
   productMrpPaise: number | null;
   storeName: string | null;
+  storeAdapter: StoreAdapterId | null;
   sizeLabel: string | null;
+  variantColorLabel: string | null;
+  variantOptionValues: Record<string, string> | null;
   variantPricePaise: number | null;
   variantMrpPaise: number | null;
 }
@@ -29,7 +32,11 @@ export function toAlertContext(s: AlertSource, targetPricePaise: number | null):
     kind: s.eventType,
     productTitle: s.productTitle,
     brand: s.brand,
-    colorLabel: s.colorLabel,
+    colorLabel: displayColor(s.colorLabel, {
+      colorLabel: s.variantColorLabel,
+      sizeLabel: s.sizeLabel,
+      optionValues: s.variantOptionValues,
+    }),
     sizeLabel: s.sizeLabel,
     storeName: s.storeName,
     pricePaise: currentPrice(s),

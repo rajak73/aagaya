@@ -1,6 +1,9 @@
 import { lookup } from "node:dns/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchShopifyProduct, parseShopifyUrl, pickSizeOption, toSnapshot, withScale } from "../src/adapters/shopify";
+import { cleanShopifyTitle, titleCase } from "../src/adapters/shopify-title";
+import { MAX_JSON_BYTES } from "../src/http";
+import { fetchProduct } from "../src/registry";
 import type { ParsedProductUrl } from "../src/types";
 import { jsonFixture } from "./helpers";
 
@@ -18,9 +21,10 @@ describe("Shopify /products/<handle>.js", () => {
     expect(snap).toMatchObject({
       externalId: "adidas-pw-adistar-jellyfish-white-white-white",
       canonicalUrl: "https://www.superkicks.in/products/adidas-pw-adistar-jellyfish-white-white-white",
-      title: "ADIDAS | PW ADISTAR JELLYFISH { WHITE/WHITE/WHITE",
+      // Raw: "ADIDAS | PW ADISTAR JELLYFISH { WHITE/WHITE/WHITE" (see "Shopify title cleanup").
+      title: "PW Adistar Jellyfish",
       brand: "adidas Originals",
-      colorLabel: null,
+      colorLabel: "White/White/White",
       pricePaise: 29_999_00,
       mrpPaise: 29_999_00,
       imageUrl: expect.stringMatching(/^https:\/\/cdn\.shopify\.com\//),
@@ -75,6 +79,59 @@ describe("Shopify /products/<handle>.js", () => {
     const cdc = snapshotOf("crepdogcrew.com", "https://crepdogcrew.com/products/ultra-basics-sweatshirt-grey");
     expect(cdc.variants.map((v) => v.sizeLabel)).toEqual(["XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"]);
     expect(cdc.brand).toBe("DEADBEAR");
+  });
+});
+
+describe("Shopify title cleanup", () => {
+  const titleOf = (file: string, url: string) => {
+    const snap = snapshotOf(file, url);
+    return [snap.title, snap.colorLabel];
+  };
+
+  it("leaves every already-clean fixture title alone", () => {
+    expect(titleOf("bonkerscorner.com", "https://www.bonkerscorner.com/products/black-texture-faux-leather-jacket")).toEqual(["Black Texture Faux Leather Jacket", null]);
+    // A trailing colour word without a separator is not "obvious" enough to lift out.
+    expect(titleOf("crepdogcrew.com", "https://crepdogcrew.com/products/ultra-basics-sweatshirt-grey")).toEqual(["Ultra Basics Sweatshirt Grey", null]);
+    expect(titleOf("limitededt.in", "https://limitededt.in/products/complete-clean-kit")).toEqual(["Complete Clean Kit", null]);
+    expect(titleOf("nobero.com", "https://nobero.com/products/classic-hoodie-copy")).toEqual(["Classic Hoodie", null]);
+    expect(titleOf("snitch.co.in", "https://www.snitch.co.in/products/self-design-slim-fit-shirt-4lsfs0005-02")).toEqual(["Slim Fit Jacquard Luxe Shirt", "Off White"]);
+    expect(titleOf("urbanmonkey.com", "https://www.urbanmonkey.com/products/black-trucker-baseball-monkey-cap")).toEqual(["Trucker Monkey // 001", null]);
+    // Mixed case is the merchant's choice; it has a Color option, so nothing is taken from the title.
+    expect(titleOf("wearcomet.com", "https://www.wearcomet.com/products/apex-red-velvet")[0]).toBe("Apex RED VELVET");
+  });
+
+  it("Superkicks: vendor prefix, stray brace, ALL CAPS and the trailing colourway", () => {
+    expect(cleanShopifyTitle("ADIDAS | PW ADISTAR JELLYFISH { WHITE/WHITE/WHITE", "adidas Originals", { extractColorway: true })).toEqual({
+      title: "PW Adistar Jellyfish",
+      colorway: "White/White/White",
+    });
+    // A listing with a colour option keeps its title's colour words.
+    expect(cleanShopifyTitle("ADIDAS | PW ADISTAR JELLYFISH { WHITE/WHITE/WHITE", "adidas Originals", { extractColorway: false })).toEqual({
+      title: "PW Adistar Jellyfish White/White/White",
+      colorway: null,
+    });
+  });
+
+  it.each([
+    // [raw title, vendor, expected title, expected colourway]
+    ["NIKE - AIR MAX 90 - WHITE/BLACK", "Nike", "Air Max 90", "White/Black"],
+    ["Dunk Low Retro - Black/White", "Nike", "Dunk Low Retro", "Black/White"],
+    ["Samba OG - Cloud White / Core Black", "adidas", "Samba OG", "Cloud White / Core Black"],
+    ["Classic Hoodie - Copy", "Nobero", "Classic Hoodie - Copy", null],
+    ["NIKE SB | DUNK LOW PRO", "Nike", "Nike SB | Dunk Low Pro", null], // the prefix says more than the vendor: kept
+    ["SNITCH | Linen Shirt (Beige)", "SNITCH", "Linen Shirt (Beige)", null],
+    ["New Balance 9060 [Sea Salt", "New Balance", "New Balance 9060 Sea Salt", null],
+    ["Tee) Oversized", "Bewakoof", "Tee Oversized", null],
+    ["MEN'S T-SHIRT X KAWS NMD", "Uniqlo", "Men's T-Shirt x Kaws NMD", null],
+  ])("%s", (raw, vendor, title, colorway) => {
+    expect(cleanShopifyTitle(raw, vendor, { extractColorway: true })).toEqual({ title, colorway });
+  });
+
+  it("title-cases ALL CAPS but keeps acronyms, model numbers and short tokens", () => {
+    expect(titleCase("PW ADISTAR JELLYFISH")).toBe("PW Adistar Jellyfish");
+    expect(titleCase("NB 2002R OG GEL-KAYANO 14")).toBe("NB 2002R OG Gel-Kayano 14");
+    expect(titleCase("AIR JORDAN 1 HI OG")).toBe("Air Jordan 1 Hi OG");
+    expect(titleCase("X NIKE")).toBe("X Nike");
   });
 });
 
@@ -155,9 +212,39 @@ describe("Shopify fetch", () => {
     expect(snap.variants).toHaveLength(3);
   });
 
-  it("explains when the site isn't Shopify", async () => {
+  it("a catalog store answering with HTML or non-product JSON is a transient parse failure, never unsupported", async () => {
     vi.stubGlobal("fetch", async () => new Response("<!DOCTYPE html><html><head><title>Shop</title></head></html>", { status: 200 }));
-    await expect(fetchShopifyProduct(fromDb)).rejects.toMatchObject({ kind: "unsupported", message: expect.stringContaining("not a Shopify store") });
+    await expect(fetchShopifyProduct(fromDb)).rejects.toMatchObject({ kind: "parse", retryable: true, message: expect.stringContaining("no product JSON") });
+    vi.stubGlobal("fetch", async () => new Response('{"errors":"maintenance"}', { status: 200 }));
+    await expect(fetchShopifyProduct(fromDb)).rejects.toMatchObject({ kind: "parse" });
+  });
+
+  it("caps the product JSON at 2 MB", async () => {
+    const huge = JSON.stringify({ ...jsonFixture("shopify/superkicks.in.json"), description: "x".repeat(MAX_JSON_BYTES) });
+    vi.stubGlobal("fetch", async () => new Response(huge, { status: 200 }));
+    await expect(fetchShopifyProduct(fromDb)).rejects.toMatchObject({ kind: "parse", message: expect.stringContaining("exceeds") });
+  });
+
+  it("follows the shop's own redirect but not one off its domain", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url.startsWith("https://www.superkicks.in/")
+        ? new Response(null, { status: 301, headers: { location: url.replace("www.superkicks.in", "superkicks.in") } })
+        : new Response(body),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const snap = await fetchShopifyProduct(fromDb);
+    expect(snap.canonicalUrl).toBe("https://superkicks.in/products/adidas-pw-adistar-jellyfish-white-white-white");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 302, headers: { location: "https://superkicks.example/products/x.js" } }));
+    await expect(fetchShopifyProduct(fromDb)).rejects.toMatchObject({ kind: "blocked", message: expect.stringContaining("refused redirect off superkicks.in") });
+  });
+
+  it("goes through the central snapshot checks via fetchProduct", async () => {
+    const product = jsonFixture("shopify/superkicks.in.json");
+    const variants = Array.from({ length: 301 }, (_, i) => ({ id: 1000 + i, options: [String(i)], available: true, price: 100 }));
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ...product, variants })));
+    await expect(fetchProduct(fromDb)).rejects.toMatchObject({ kind: "parse", message: expect.stringContaining("301 variants") });
   });
 
   it("reports a password-protected (drop-locked) shop as blocked", async () => {
@@ -212,6 +299,20 @@ describe("Shopify fetch", () => {
         "https://inr-shop.in/meta.json",
         "https://inr-shop.in/products/boxy-tee.js",
       ]);
+    });
+
+    it("explains when an unknown site isn't Shopify", async () => {
+      lookupMock.mockResolvedValue([{ address: "23.227.38.65", family: 4 }]);
+      vi.stubGlobal("fetch", async () => new Response("<!DOCTYPE html><html><head><title>Shop</title></head></html>", { status: 200 }));
+      await expect(fetchShopifyProduct(unknown("not-shopify.in"))).rejects.toMatchObject({ kind: "unsupported", message: expect.stringContaining("not a Shopify store") });
+    });
+
+    it("DNS-checks every redirect hop of an unknown shop", async () => {
+      lookupMock.mockImplementation(async (host: string) => [{ address: host.startsWith("internal.") ? "10.0.0.5" : "23.227.38.65", family: 4 }]);
+      const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://internal.hop-shop.in/products/boxy-tee.js" } }));
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(fetchShopifyProduct(unknown("hop-shop.in"))).rejects.toMatchObject({ kind: "not_found", message: expect.stringContaining("non-public") });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it("rejects shops that price in another currency (prices would not be paise)", async () => {

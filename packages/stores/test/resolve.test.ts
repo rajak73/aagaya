@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveProductUrl, StoreFetchError } from "../src/index";
+import { firebaseLinkTargets } from "../src/resolve";
+import { fixture } from "./helpers";
 
 const redirect = (location: string, status = 301) => new Response(null, { status, headers: { location } });
 
@@ -60,6 +62,15 @@ describe("resolveProductUrl", () => {
     await expect(resolveProductUrl("https://bit.ly/a")).resolves.toBeNull();
   });
 
+  it("upgrades a pasted http short link to https", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "https://myntr.it/AbC123") return redirect(LINKREDIRECT("https://www.myntra.com/24183542"));
+      throw new Error(`unexpected request to ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(resolveProductUrl("http://myntr.it/AbC123")).resolves.toMatchObject({ externalId: "24183542" });
+  });
+
   it("throws a retryable error when the shortener is down", async () => {
     vi.stubGlobal("fetch", async () => {
       throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
@@ -76,5 +87,63 @@ describe("resolveProductUrl", () => {
     const started = Date.now();
     await expect(resolveProductUrl("https://bit.ly/slow", { timeoutMs: 100 })).rejects.toMatchObject({ kind: "network" });
     expect(Date.now() - started).toBeLessThan(1_000);
+  });
+});
+
+// AJIO app shares are Firebase Dynamic Links. Since FDL's shutdown, ajio.page.link answers 200 with
+// Google's "durable deep link" page; with ?d=1 the destination is in its ds:0 data. Fixtures are the
+// live responses of 2026-10-31 for a real share code (desktop headers, ?d=1) and an unknown code.
+describe("ajio.page.link (Firebase Dynamic Links)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const realPage = fixture("shortlinks/ajio-page-link-d1.html");
+  const unknownPage = fixture("shortlinks/ajio-page-link-unknown.html");
+
+  it("reads the destination from the durable-link page without visiting it", async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url === "https://ajio.page.link/kLoLP9ESjPLzSL527?d=1") return new Response(realPage, { status: 200, headers: { "content-type": "text/html" } });
+      throw new Error(`unexpected request to ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const parsed = await resolveProductUrl("Check out this product on AJIO https://ajio.page.link/kLoLP9ESjPLzSL527");
+    expect(parsed).toMatchObject({ adapter: "ajio", externalId: "460526704_mustard", canonicalUrl: "https://www.ajio.com/p/460526704_mustard" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ redirect: "manual" });
+  });
+
+  it("extracts the ds:0 URLs", () => {
+    expect(firebaseLinkTargets(realPage)).toEqual([
+      "https://www.ajio.com/ajio-strappy-toe-ring-sandals/p/460526704_mustard",
+      "https://www.ajio.com/ajio-strappy-toe-ring-sandals/p/460526704_mustard",
+      "https://ajio.page.link/?link=https://www.ajio.com/ajio-strappy-toe-ring-sandals/p/460526704_mustard",
+    ]);
+    expect(firebaseLinkTargets(unknownPage)).toEqual([]);
+    expect(firebaseLinkTargets("<html>nothing</html>")).toEqual([]);
+  });
+
+  it("returns null for an unknown code", async () => {
+    vi.stubGlobal("fetch", async () => new Response(unknownPage, { status: 200 }));
+    await expect(resolveProductUrl("https://ajio.page.link/Xq7hTz2")).resolves.toBeNull();
+  });
+
+  it("still handles the pre-shutdown redirect, and long links need no request", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url === "https://ajio.page.link/old?d=1" ? redirect("https://www.ajio.com/p/469581234_black", 302) : new Response("", { status: 404 }),
+    );
+    await expect(resolveProductUrl("https://ajio.page.link/old")).resolves.toMatchObject({ externalId: "469581234_black" });
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      resolveProductUrl("https://ajio.page.link/?link=https://www.ajio.com/p/469581234_black&apn=com.ril.ajio&isi=1113425372"),
+    ).resolves.toMatchObject({ externalId: "469581234_black" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never follows a destination that isn't a supported store", async () => {
+    const page = realPage.replaceAll("https://www.ajio.com/ajio-strappy-toe-ring-sandals/p/460526704_mustard", "https://phish.example/p/460526704_mustard");
+    const fetchMock = vi.fn(async () => new Response(page, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(resolveProductUrl("https://ajio.page.link/kLoLP9ESjPLzSL527")).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

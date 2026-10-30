@@ -1,4 +1,4 @@
-import { Worker, type Job } from "bullmq";
+import { DelayedError, Worker, type Job } from "bullmq";
 import type { Redis } from "ioredis";
 import type { Database } from "@aagaya/db";
 import {
@@ -7,18 +7,22 @@ import {
   STORE_ADAPTERS,
   STORE_RATE_LIMITS,
   type CheckJobData,
+  type EmailVerifyJobData,
   type FanoutJobData,
   type Logger,
   type OtpJobData,
   type SendJobData,
 } from "@aagaya/shared";
+import { channelPolicy } from "./channels";
 import type { WorkerConfig } from "./config";
 import { runCheck, type FetchProductFn } from "./jobs/check";
+import { runEmailVerify } from "./jobs/email-verify";
 import { runFanout } from "./jobs/fanout";
-import { runHousekeeping, runRecoverySweep } from "./jobs/maintenance";
+import { runHousekeeping, runReconcile, runRecoverySweep } from "./jobs/maintenance";
 import { runOtp } from "./jobs/otp";
 import { runSend } from "./jobs/send";
 import { buildProviders, type ChannelProvider } from "./providers";
+import { ResendClient } from "./providers/email";
 import { WhatsAppClient } from "./providers/whatsapp";
 import { MAINTENANCE_QUEUE, Queues, SEND_CHANNELS, type SendChannel } from "./queues";
 import { Scheduler } from "./scheduler";
@@ -76,10 +80,15 @@ export async function startWorker(opts: StartWorkerOptions): Promise<RunningWork
   const queues = new Queues(opts.redis, prefix);
   const stats = new Stats();
   const providers = { ...buildProviders(config, db, log.child("send")), ...opts.providers };
+  const channels = channelPolicy(config, opts.providers);
   const workers: Worker[] = [];
 
-  const consume = <T>(name: string, limit: Partial<Limit>, fn: (job: Job<T>, worker: Worker<T>) => Promise<unknown>) => {
-    const worker: Worker<T> = new Worker<T>(name, (job) => fn(job, worker), {
+  const consume = <T>(
+    name: string,
+    limit: Partial<Limit>,
+    fn: (job: Job<T>, worker: Worker<T>, token: string | undefined) => Promise<unknown>,
+  ) => {
+    const worker: Worker<T> = new Worker<T>(name, (job, token) => fn(job, worker, token), {
       connection,
       prefix,
       concurrency: limit.concurrency ?? 1,
@@ -112,6 +121,7 @@ export async function startWorker(opts: StartWorkerOptions): Promise<RunningWork
         db,
         appUrl: config.appUrl,
         linkSecret: config.linkSecret,
+        channels,
         enqueueSends: (items) => queues.addSends(items),
         log: fanoutLog,
         stats,
@@ -124,12 +134,17 @@ export async function startWorker(opts: StartWorkerOptions): Promise<RunningWork
   const sendLog = log.child("send");
   for (const channel of SEND_CHANNELS) {
     const live = Boolean(config[channel]) && !opts.providers?.[channel];
-    consume<SendJobData>(QUEUES.send(channel), live ? SEND_LIMITS[channel] : DEV_LIMIT, async (job, worker) => {
+    consume<SendJobData>(QUEUES.send(channel), live ? SEND_LIMITS[channel] : DEV_LIMIT, async (job, worker, token) => {
       const out = await runSend(
-        { db, providers, log: sendLog, stats },
+        { db, providers, channels, log: sendLog, stats },
         { notificationId: job.data.notificationId, attempt: job.attemptsMade + 1, maxAttempts: job.opts.attempts ?? 1 },
       );
       if (out.status !== "retry") return out.status;
+      if (out.retryAfterMs && out.scope === "job" && token) {
+        // Only this recipient is throttled: delay just this job (without using up an attempt).
+        await job.moveToDelayed(Date.now() + out.retryAfterMs, token);
+        throw new DelayedError();
+      }
       if (out.retryAfterMs) {
         // Provider throttling: pause this channel's queue instead of burning the job's attempts.
         await worker.rateLimit(out.retryAfterMs);
@@ -145,15 +160,25 @@ export async function startWorker(opts: StartWorkerOptions): Promise<RunningWork
     runOtp({ whatsapp: whatsappClient, production: config.production, log: otpLog }, job),
   );
 
+  const emailVerifyLog = log.child("email-verify");
+  const emailClient = config.email ? new ResendClient(config.email) : null;
+  // Shares Resend's 2 requests/s with send-email; a 429 just retries.
+  consume<EmailVerifyJobData>(QUEUES.emailVerify, { concurrency: 1, max: 1, durationMs: 1_000 }, (job) =>
+    runEmailVerify({ email: emailClient, appUrl: config.appUrl, production: config.production, log: emailVerifyLog }, job.data),
+  );
+
   if (features.maintenance) {
     const mLog = log.child("maintenance");
-    consume<unknown>(MAINTENANCE_QUEUE, { concurrency: 1 }, (job) =>
-      job.name === "housekeeping" ? runHousekeeping(db, mLog) : runRecoverySweep(db, queues, mLog),
-    );
+    consume<unknown>(MAINTENANCE_QUEUE, { concurrency: 1 }, (job) => {
+      if (job.name === "housekeeping") return runHousekeeping(db, mLog);
+      if (job.name === "reconcile") return runReconcile(db, mLog);
+      return runRecoverySweep(db, queues, mLog);
+    });
     // Job schedulers are stored in Redis, so N worker processes still run each job once per period.
     const keep = { removeOnComplete: 50, removeOnFail: 50 };
     await queues.maintenance.upsertJobScheduler("housekeeping", { every: 3_600_000 }, { name: "housekeeping", opts: keep });
     await queues.maintenance.upsertJobScheduler("recovery", { every: 60_000 }, { name: "recovery", opts: keep });
+    await queues.maintenance.upsertJobScheduler("reconcile", { every: 5 * 60_000 }, { name: "reconcile", opts: keep });
   }
 
   const scheduler = new Scheduler({ db, queues, log: log.child("scheduler"), intervalMs: opts.schedulerIntervalMs });

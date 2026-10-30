@@ -1,5 +1,19 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { and, asc, eq, notifications, products, stockEvents, watches, type DbHandle } from "@aagaya/db";
+import {
+  and,
+  asc,
+  eq,
+  notifications,
+  products,
+  applySnapshot,
+  refreshWatcherCount,
+  sql,
+  stockEvents,
+  variants,
+  watches,
+  type DbHandle,
+} from "@aagaya/db";
+import type { ChannelPolicy } from "../src/channels";
 import { SEND_CHANNELS, Queues } from "../src/queues";
 import { runCheck } from "../src/jobs/check";
 import { runFanout, type FanoutDeps } from "../src/jobs/fanout";
@@ -15,6 +29,7 @@ import {
   testDb,
   testRedis,
   uniquePrefix,
+  DEV_CHANNELS,
   TEST_LINK_SECRET,
 } from "./helpers";
 import { signedNotificationPath } from "@aagaya/shared/signing";
@@ -43,6 +58,7 @@ const deps = (over: Partial<FanoutDeps> = {}): FanoutDeps => ({
   db: h.db,
   appUrl: "http://localhost:3000",
   linkSecret: TEST_LINK_SECRET,
+  channels: DEV_CHANNELS,
   enqueueSends: (items) => queues.addSends(items),
   log: memoryLogger(),
   ...over,
@@ -173,6 +189,97 @@ describe("channels", () => {
   });
 });
 
+describe("channel rules", () => {
+  const prod = (configured: Partial<ChannelPolicy["configured"]>): ChannelPolicy => ({
+    production: true,
+    configured: { whatsapp: false, telegram: false, email: false, webpush: false, ...configured },
+  });
+
+  /** One restock on a listing of `adapter`, watched by a user reachable on every channel (+ an unconfirmed-email user). */
+  async function restock(adapter: "demo" | "myntra") {
+    const fake = new FakeStore();
+    const store = await createStore(h.db, adapter, { name: adapter === "demo" ? "Demo Store" : "Myntra" });
+    const l = await createListing(h.db, store, fake, "masala", [{ label: "UK 9", inStock: false }]);
+    const all = await createUser(h.db, { email: "a@x.test", emailOptIn: true, telegramChatId: "111", pushEndpoints: 1 });
+    const unconfirmed = await createUser(h.db, { email: "b@x.test", emailOptIn: true, emailVerified: false });
+    await addWatches(h.db, [all, unconfirmed].map((userId) => ({ userId, productId: l.productId, variantId: l.sizeIds["UK 9"]! })));
+    fake.setSize("masala", "UK 9", { inStock: true });
+    const [eventId] = await check(fake, l.productId);
+    return { eventId: eventId!, all, unconfirmed };
+  }
+  const channelsOf = async (userId: string) =>
+    (await h.db.select().from(notifications).where(eq(notifications.userId, userId))).map((r) => r.channel).sort();
+
+  it("email needs a confirmed address (and opt-in)", async () => {
+    const { eventId, all, unconfirmed } = await restock("myntra");
+    await runFanout(deps(), eventId);
+    expect(await channelsOf(all)).toEqual(["email", "inapp", "telegram", "webpush", "whatsapp"]);
+    expect(await channelsOf(unconfirmed)).toEqual(["inapp", "whatsapp"]);
+  });
+
+  it("production: no rows (or sends) for channels that aren't configured", async () => {
+    const { eventId, all } = await restock("myntra");
+    await runFanout(deps({ channels: prod({ telegram: true, webpush: true }) }), eventId);
+    expect(await channelsOf(all)).toEqual(["inapp", "telegram", "webpush"]);
+    expect(await queues.send.whatsapp.count()).toBe(0);
+    expect(await queues.send.email.count()).toBe(0);
+    expect(await sendJobCount()).toBe(2);
+  });
+
+  it("production: demo-store alerts only go in-app and by web push, whatever is configured", async () => {
+    const { eventId, all, unconfirmed } = await restock("demo");
+    await runFanout(deps({ channels: prod({ whatsapp: true, telegram: true, email: true, webpush: true }) }), eventId);
+    expect(await channelsOf(all)).toEqual(["inapp", "webpush"]);
+    expect(await channelsOf(unconfirmed)).toEqual(["inapp"]);
+    expect(await sendJobCount()).toBe(1);
+  });
+
+  it("development: demo-store alerts still use every channel (dev outbox)", async () => {
+    const { eventId, all } = await restock("demo");
+    await runFanout(deps(), eventId);
+    expect(await channelsOf(all)).toEqual(["email", "inapp", "telegram", "webpush", "whatsapp"]);
+  });
+});
+
+describe("alert copy for multi-colour listings", () => {
+  it("names the colour (and other non-size options) of the size that came back", async () => {
+    const store = await createStore(h.db, "shopify", { name: "Nobero" });
+    const variant = (id: string, color: string, fit: string, size: string, inStock: boolean, sortOrder: number) => ({
+      externalId: id,
+      sizeLabel: size,
+      colorLabel: color,
+      optionValues: { Color: color, Fit: fit, Size: size },
+      inStock,
+      pricePaise: 139_900,
+      mrpPaise: 179_900,
+      sortOrder,
+    });
+    const snap = (inStock: boolean) => ({
+      externalId: "classic-hoodie",
+      canonicalUrl: "https://nobero.com/products/classic-hoodie",
+      title: "Nobero Classic Hoodie",
+      brand: "Nobero",
+      colorLabel: null,
+      currency: "INR" as const,
+      pricePaise: 139_900,
+      mrpPaise: 179_900,
+      variants: [variant("1", "Almond Buff", "Oversized", "M", inStock, 0), variant("2", "Navy Blue", "Oversized", "M", true, 1)],
+      fetchedAt: new Date(),
+    });
+    const created = await applySnapshot(h.db, { storeId: store.id, adapter: "shopify", snapshot: snap(false) });
+    const [almondM] = await h.db.select().from(variants).where(and(eq(variants.productId, created.productId), eq(variants.externalId, "1")));
+    const userId = await createUser(h.db);
+    await addWatches(h.db, [{ userId, productId: created.productId, variantId: almondM!.id }]);
+
+    const applied = await applySnapshot(h.db, { storeId: store.id, adapter: "shopify", snapshot: snap(true) });
+    await runFanout(deps(), applied.events.find((e) => e.type === "restock")!.id);
+    const [n] = await h.db.select().from(notifications).where(eq(notifications.channel, "inapp"));
+    expect(n!.body).toBe(
+      "Nobero Classic Hoodie (Almond Buff / Oversized) — Size M is back in stock on Nobero at ₹1,399 (22% off). Jaldi karo, it may not last!",
+    );
+  });
+});
+
 describe("idempotency", () => {
   async function scenario(watchers: number) {
     const fake = new FakeStore();
@@ -269,5 +376,53 @@ describe("stale events", () => {
 
   it("ignores non-alerting and unknown events", async () => {
     expect(await runFanout(deps(), 12345)).toMatchObject({ status: "skipped", reason: "event not found" });
+  });
+});
+
+describe("lock order", () => {
+  /** POST /api/watches in the agreed lock order: the listing row first, then its watches. */
+  async function rearmLikeWeb(productId: number, rows: { userId: string; variantId: number }[]) {
+    await h.db.transaction(async (tx) => {
+      await tx.select({ id: products.id }).from(products).where(eq(products.id, productId)).for("update");
+      await tx
+        .insert(watches)
+        .values(rows.map((r) => ({ ...r, productId, status: "active" as const })))
+        .onConflictDoUpdate({ target: [watches.userId, watches.variantId], set: { status: "active", updatedAt: sql`now()` } });
+      await refreshWatcherCount(tx, productId);
+    });
+  }
+
+  it("fanouts and concurrent watch re-arms on the same listing never deadlock", async () => {
+    const fake = new FakeStore();
+    const store = await createStore(h.db, "demo");
+    const l = await createListing(h.db, store, fake, "masala", [{ label: "UK 9", inStock: true }]);
+    const variantId = l.sizeIds["UK 9"]!;
+    const userIds: string[] = [];
+    for (let i = 0; i < 24; i++) userIds.push(await createUser(h.db));
+    await addWatches(h.db, userIds.map((userId) => ({ userId, productId: l.productId, variantId })));
+
+    const errors: string[] = [];
+    for (let round = 0; round < 4; round++) {
+      const [ev] = await h.db
+        .insert(stockEvents)
+        .values({ productId: l.productId, variantId, type: "restock", newPricePaise: 429_900 })
+        .returning({ id: stockEvents.id });
+      const rearms = Array.from({ length: 6 }, (_, i) => {
+        // Each re-arm touches watches the fanout is walking, in a different order.
+        const picked = userIds.filter((_u, j) => (j + i + round) % 3 === 0).reverse();
+        return rearmLikeWeb(l.productId, picked.map((userId) => ({ userId, variantId })));
+      });
+      const results = await Promise.allSettled([runFanout(deps({ batchSize: 4 }), ev!.id), ...rearms]);
+      for (const r of results) {
+        if (r.status === "rejected") errors.push(String((r.reason as Error).cause ?? r.reason)); // e.g. "deadlock detected"
+      }
+    }
+    expect(errors).toEqual([]);
+    // Every alert of every round went out exactly once per user.
+    const inbox = await h.db.select().from(notifications).where(eq(notifications.channel, "inapp"));
+    expect(new Set(inbox.map((n) => `${n.eventId}:${n.userId}`)).size).toBe(inbox.length);
+    const [p] = await h.db.select().from(products).where(eq(products.id, l.productId));
+    const active = (await watchRows(l.productId)).filter((w) => w.status === "active").length;
+    expect(p!.watcherCount).toBe(active);
   });
 });

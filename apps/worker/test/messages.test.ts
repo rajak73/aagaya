@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   alertCopy,
+  displayColor,
   displaySize,
   isPublicUrl,
   productName,
   renderEmail,
   renderTelegram,
+  renderVerifyEmail,
   renderWebPush,
   whatsappAlertParams,
   type AlertContext,
@@ -56,6 +58,31 @@ describe("alert copy", () => {
   });
 });
 
+describe("multi-colour listings", () => {
+  const v = (colorLabel: string | null, sizeLabel: string, optionValues: Record<string, string>) => ({ colorLabel, sizeLabel, optionValues });
+
+  it("uses the listing colour when there is one, else what sets the size apart", () => {
+    expect(displayColor("Black", v("Black", "UK 9", { Size: "UK 9" }))).toBe("Black");
+    expect(displayColor(null, v("Almond Buff", "M", { Color: "Almond Buff", Size: "M" }))).toBe("Almond Buff");
+    expect(displayColor(null, v("Almond Buff", "M", { Color: "Almond Buff", Fit: "Oversized", Size: "M" }))).toBe("Almond Buff / Oversized");
+    // No size option: the other options already are the size label.
+    expect(displayColor(null, v(null, "Oversized / Black", { Fit: "Oversized", Shade: "Black" }))).toBeNull();
+    // Size scales (Myntra) and size-like option names are not "other options".
+    expect(displayColor(null, v(null, "UK 8", { Size: "UK 8", UK: "8", US: "9", EURO: "42", "Shoe Size (UK)": "8" }))).toBeNull();
+    expect(displayColor(null, v(null, "M", {}))).toBeNull();
+  });
+
+  it("flows into the copy and the WhatsApp product param", () => {
+    const c = ctx({ productTitle: "Classic Hoodie", brand: "Nobero", colorLabel: "Almond Buff", sizeLabel: "M", storeName: "Nobero" });
+    expect(alertCopy(c).body).toMatch(/^Nobero Classic Hoodie \(Almond Buff\) — Size M is back/);
+    expect(whatsappAlertParams(c)[0]).toBe("Nobero Classic Hoodie (Almond Buff)");
+  });
+
+  it("doesn't repeat a brand the title already starts with", () => {
+    expect(productName({ productTitle: "Puma Skyrocket Lite 2", brand: "Puma", colorLabel: null })).toBe("Puma Skyrocket Lite 2");
+  });
+});
+
 describe("channel renderers", () => {
   it("WhatsApp params never contain newlines or empty values", () => {
     const params = whatsappAlertParams(ctx({ productTitle: "Line one\n\nline   two", storeName: "  ", pricePaise: null }));
@@ -83,6 +110,16 @@ describe("channel renderers", () => {
     expect(e.html).not.toContain("<img");
     expect(e.html).toContain("Gully Sole Court Classic Lo 'Masala' (Turmeric / White)");
     expect(e.text).toContain("Buy now: https://aagaya.in/r/n/9");
+  });
+
+  it("confirmation email has the link as a button and in plain text", () => {
+    const url = "https://aagaya.in/verify-email?t=abc.def";
+    const e = renderVerifyEmail({ url, appUrl: "https://aagaya.in" });
+    expect(e.subject).toBe("Confirm your email for AaGaya alerts");
+    expect(e.html).toContain(`href="${url}"`);
+    expect(e.html).toContain(">Confirm email</a>");
+    expect(e.text).toContain(`Confirm: ${url}`);
+    expect(e.text).toMatch(/ignore this email/);
   });
 
   it("web push payload matches the service worker contract", () => {

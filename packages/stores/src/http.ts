@@ -1,8 +1,14 @@
 import { StoreFetchError, type FetchContext } from "./types";
+import { isHostOf, normalizeHost } from "./url";
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
 /** Product pages are 0.1–1 MB; anything far bigger is not a page we can use. */
-const MAX_BODY_BYTES = 8 * 1024 * 1024;
+export const MAX_HTML_BYTES = 8 * 1024 * 1024;
+/** JSON APIs (Shopify's .js) answer in a few KB to a few hundred KB. */
+export const MAX_JSON_BYTES = 2 * 1024 * 1024;
+/** Error responses are only sniffed for bot walls, never parsed, so only their start is read. */
+const ERROR_BODY_BYTES = 128 * 1024;
+export const MAX_REDIRECTS = 5;
 
 const CHROME_VERSION = "141";
 export const USER_AGENT = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION}.0.0.0 Safari/537.36`;
@@ -49,7 +55,22 @@ export interface HttpGetOptions {
   /** Accept header; defaults to HTML for "navigate", JSON otherwise. */
   accept?: string;
   headers?: Record<string, string>;
+  /**
+   * "follow" (default): follow up to MAX_REDIRECTS redirects, each hop checked against
+   * `allowedDomain` / `allowHttp`. "manual": return the first 3xx as is (short-link expansion).
+   */
   redirect?: "follow" | "manual";
+  /**
+   * Redirects may only lead to this domain or a subdomain of it. Defaults to the requested host
+   * without "www.". Adapters pass the listing's store domain.
+   */
+  allowedDomain?: string;
+  /** Allow plain-http redirect hops (and non-default ports). Only for the demo store, our own local server. */
+  allowHttp?: boolean;
+  /** Extra check per redirect hop, e.g. a DNS check for user-supplied shop domains. */
+  checkRedirectHost?: (hostname: string) => Promise<void>;
+  /** Body cap for usable (2xx / allowed) responses. Default MAX_HTML_BYTES. */
+  maxBytes?: number;
   /** Send through ctx.proxyUrl when it is set (default true). Off for our own services. */
   useProxy?: boolean;
   /** Return as soon as headers arrive and discard the body (redirect probing). */
@@ -67,12 +88,17 @@ export interface HttpResponse {
   receivedAt: Date;
 }
 
-type FetchFn = (url: string, init: { headers: Record<string, string>; redirect: "follow" | "manual"; signal: AbortSignal }) => Promise<Response>;
+type FetchFn = (url: string, init: { headers: Record<string, string>; redirect: "manual"; signal: AbortSignal }) => Promise<Response>;
 
 /**
  * GET with browser-like headers, a hard timeout (ctx.timeoutMs, also bounding the body read),
  * caller cancellation (ctx.signal) and an optional proxy (ctx.proxyUrl).
  * Failures always surface as StoreFetchError with a kind the scheduler can act on.
+ *
+ * Redirects are followed by hand, never by fetch: every hop must be https and stay on the store's
+ * domain, so a store (or anything answering for it) can't bounce the server to other hosts.
+ * The status is checked before the body is read: error pages are only sniffed (bot walls), and
+ * usable bodies are capped at `maxBytes`.
  */
 export async function httpGet(url: string, ctx: FetchContext = {}, opts: HttpGetOptions = {}): Promise<HttpResponse> {
   const profile = opts.profile ?? "navigate";
@@ -86,23 +112,75 @@ export async function httpGet(url: string, ctx: FetchContext = {}, opts: HttpGet
     ? AbortSignal.any([AbortSignal.timeout(timeoutMs), ctx.signal])
     : AbortSignal.timeout(timeoutMs);
   const proxyUrl = opts.useProxy === false ? undefined : ctx.proxyUrl;
+  const rules: HopRules = {
+    start: url,
+    allowedDomain: normalizeHost(opts.allowedDomain ?? safeHostname(url)),
+    allowHttp: opts.allowHttp ?? false,
+    check: opts.checkRedirectHost,
+  };
 
-  let res: Response;
+  let current = url;
+  let res: Response | undefined;
   let body = "";
   try {
     const doFetch = proxyUrl ? await proxiedFetch(proxyUrl) : (globalThis.fetch as FetchFn);
-    res = await doFetch(url, { headers, redirect: opts.redirect ?? "follow", signal });
-    if (opts.skipBody) await res.body?.cancel().catch(() => {});
-    else body = await readBody(res);
+    for (let hop = 0; ; hop++) {
+      res = await doFetch(current, { headers, redirect: "manual", signal });
+      const location = isRedirect(res.status) ? res.headers.get("location") : null;
+      if (!location || opts.redirect === "manual") break;
+      await discard(res);
+      if (hop >= MAX_REDIRECTS) {
+        throw new StoreFetchError("blocked", `more than ${MAX_REDIRECTS} redirects starting at ${url}`, { httpStatus: res.status });
+      }
+      current = await nextHop(current, location, rules);
+    }
+    const usable = res.status < 300 || Boolean(opts.allowStatus?.includes(res.status));
+    if (opts.skipBody) await discard(res);
+    else body = usable ? await readBody(res, opts.maxBytes ?? MAX_HTML_BYTES) : await readPrefix(res, ERROR_BODY_BYTES);
   } catch (err) {
-    throw toFetchError(err, url, timeoutMs, ctx.signal);
+    throw toFetchError(err, current, timeoutMs, ctx.signal);
   }
 
   if (!opts.allowStatus?.includes(res.status)) {
-    const failure = classifyResponse(res.status, body, url);
+    const failure = classifyResponse(res.status, body, current);
     if (failure) throw failure;
   }
-  return { status: res.status, url: res.url || url, headers: res.headers, body, receivedAt: new Date() };
+  return { status: res.status, url: res.url || current, headers: res.headers, body, receivedAt: new Date() };
+}
+
+interface HopRules {
+  start: string;
+  allowedDomain: string;
+  allowHttp: boolean;
+  check?: (hostname: string) => Promise<void>;
+}
+
+const isRedirect = (status: number) => status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+
+function safeHostname(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+/** Validate a redirect target; returns the absolute URL to request next. */
+async function nextHop(from: string, location: string, rules: HopRules): Promise<string> {
+  let next: URL;
+  try {
+    next = new URL(location, from);
+  } catch (cause) {
+    throw new StoreFetchError("parse", `${from} redirected to an invalid URL`, { cause });
+  }
+  const refuse = (why: string) =>
+    new StoreFetchError("blocked", `refused redirect ${why}: ${from} -> ${next.protocol}//${next.host}${next.pathname} (from ${rules.start})`);
+  if (next.protocol !== "https:" && !(rules.allowHttp && next.protocol === "http:")) throw refuse("to a non-https URL");
+  if (next.username || next.password) throw refuse("to a URL with credentials");
+  if (!rules.allowHttp && next.port !== "") throw refuse("to a non-standard port");
+  if (!rules.allowedDomain || !isHostOf(next.hostname, rules.allowedDomain)) throw refuse(`off ${rules.allowedDomain || "the store"}`);
+  await rules.check?.(next.hostname);
+  return next.href;
 }
 
 /**
@@ -165,22 +243,39 @@ function toFetchError(err: unknown, url: string, timeoutMs: number, callerSignal
   return new StoreFetchError("network", `request failed (${detail}): ${url}`, { cause: err });
 }
 
-async function readBody(res: Response): Promise<string> {
-  if (!res.body) return "";
+/** Whole body, or a parse error once it grows past `maxBytes`. */
+async function readBody(res: Response, maxBytes: number): Promise<string> {
+  const { text, truncated } = await readUpTo(res, maxBytes);
+  if (truncated) throw new StoreFetchError("parse", `response body exceeds ${maxBytes} bytes`, { httpStatus: res.status });
+  return text;
+}
+
+/** At most the first `maxBytes` of the body; the rest is never downloaded. */
+async function readPrefix(res: Response, maxBytes: number): Promise<string> {
+  return (await readUpTo(res, maxBytes)).text;
+}
+
+async function readUpTo(res: Response, maxBytes: number): Promise<{ text: string; truncated: boolean }> {
+  if (!res.body) return { text: "", truncated: false };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
+    if (total + value.byteLength > maxBytes) {
+      chunks.push(value.subarray(0, maxBytes - total));
       await reader.cancel().catch(() => {});
-      throw new StoreFetchError("parse", `response body exceeds ${MAX_BODY_BYTES} bytes`);
+      return { text: Buffer.concat(chunks).toString("utf8"), truncated: true };
     }
+    total += value.byteLength;
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return { text: Buffer.concat(chunks).toString("utf8"), truncated: false };
+}
+
+async function discard(res: Response): Promise<void> {
+  await res.body?.cancel().catch(() => {});
 }
 
 // undici is only loaded when a proxy is configured: the global fetch covers everything else,

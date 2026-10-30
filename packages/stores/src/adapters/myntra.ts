@@ -1,4 +1,4 @@
-import { ACCEPT, httpGet } from "../http";
+import { ACCEPT, MAX_JSON_BYTES, httpGet } from "../http";
 import { arr, extractAssignedJson, isObject, num, obj, paiseFromRupees as paise, str, type JsonObject } from "../json";
 import { decodeSegment, normalizeHost } from "../url";
 import {
@@ -86,6 +86,7 @@ async function fetchFromGateway(styleId: string, token: string, ctx: FetchContex
     accept: ACCEPT.json,
     headers: { cookie: `at=${token}`, referer: `${origin}/${styleId}` },
     allowStatus: [401],
+    maxBytes: MAX_JSON_BYTES,
   });
   if (res.status === 401) return null;
   const style = obj(parseJson(res.body, "Myntra gateway"), "style");

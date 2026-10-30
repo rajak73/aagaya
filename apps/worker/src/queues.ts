@@ -6,6 +6,7 @@ import {
   STORE_ADAPTERS,
   jobIds,
   type CheckJobData,
+  type EmailVerifyJobData,
   type FanoutJobData,
   type NotificationChannel,
   type OtpJobData,
@@ -43,6 +44,7 @@ export class Queues {
   readonly fanout: Queue<FanoutJobData>;
   readonly send: Record<SendChannel, Queue<SendJobData>>;
   readonly otp: Queue<OtpJobData>;
+  readonly emailVerify: Queue<EmailVerifyJobData>;
   readonly maintenance: Queue;
 
   constructor(connection: Redis, readonly prefix: string) {
@@ -51,11 +53,12 @@ export class Queues {
     this.fanout = new Queue<FanoutJobData>(QUEUES.fanout, opts);
     this.send = mapChannels((c) => new Queue<SendJobData>(QUEUES.send(c), opts));
     this.otp = new Queue<OtpJobData>(QUEUES.otp, opts);
+    this.emailVerify = new Queue<EmailVerifyJobData>(QUEUES.emailVerify, opts);
     this.maintenance = new Queue(MAINTENANCE_QUEUE, opts);
   }
 
   all(): Queue[] {
-    return [...Object.values(this.check), this.fanout, ...Object.values(this.send), this.otp, this.maintenance];
+    return [...Object.values(this.check), this.fanout, ...Object.values(this.send), this.otp, this.emailVerify, this.maintenance];
   }
 
   async addChecks(items: { productId: number; adapter: StoreAdapterId }[], reason: CheckJobData["reason"]): Promise<void> {

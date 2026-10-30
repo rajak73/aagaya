@@ -1,7 +1,8 @@
 import { knownStoreForHost, shopifySlug } from "../catalog";
-import { ACCEPT, httpGet } from "../http";
+import { ACCEPT, MAX_JSON_BYTES, httpGet, type HttpGetOptions } from "../http";
 import { arr, isObject, num, str, type JsonObject } from "../json";
 import { assertPublicHost, decodeSegment, isHostOf, isPublicHostname, normalizeHost } from "../url";
+import { cleanShopifyTitle } from "./shopify-title";
 import {
   StoreFetchError,
   type FetchContext,
@@ -56,8 +57,9 @@ export async function fetchShopifyProduct(parsed: ParsedProductUrl, ctx?: FetchC
   const host = fetchHost(parsed);
   const known = knownStoreForHost(host);
   if (!known) await assertPublicHost(host);
+  const opts = requestOptions(parsed.domain, Boolean(known));
 
-  const res = await httpGet(`${productUrl(host, parsed.externalId)}.js`, ctx, { profile: "xhr", accept: ACCEPT.json });
+  const res = await httpGet(`${productUrl(host, parsed.externalId)}.js`, ctx, opts);
   const finalUrl = new URL(res.url);
   if (/\/password\/?$/.test(finalUrl.pathname)) {
     throw new StoreFetchError("blocked", `${parsed.domain} is password-protected right now`);
@@ -69,13 +71,26 @@ export async function fetchShopifyProduct(parsed: ParsedProductUrl, ctx?: FetchC
     product = undefined;
   }
   if (!isObject(product) || !Array.isArray(product.variants)) {
+    // A catalog store is a Shopify store having a bad moment (maintenance page, theme glitch): retry.
+    if (known) throw new StoreFetchError("parse", `${parsed.domain} returned no product JSON for /products/${parsed.externalId}.js`);
     throw new StoreFetchError("unsupported", `${parsed.domain} is not a Shopify store (no product JSON at /products/${parsed.externalId}.js)`);
   }
-  if (!known) await assertInrStore(host, ctx);
+  if (!known) await assertInrStore(host, ctx, opts);
 
   // Follow the shop's own www/apex redirect so the link we send users to doesn't bounce.
   const canonicalHost = isHostOf(finalUrl.hostname, parsed.domain) ? finalUrl.hostname : host;
   return toSnapshot(product, { ...parsed, canonicalUrl: productUrl(canonicalHost, parsed.externalId) }, res.receivedAt);
+}
+
+/** JSON requests that stay on the shop's domain; hops on user-supplied domains are DNS-checked too. */
+function requestOptions(domain: string, known: boolean): HttpGetOptions {
+  return {
+    profile: "xhr",
+    accept: ACCEPT.json,
+    allowedDomain: domain,
+    maxBytes: MAX_JSON_BYTES,
+    ...(known ? {} : { checkRedirectHost: assertPublicHost }),
+  };
 }
 
 /** Host to request: the stored canonical URL's host when it belongs to the store's domain. */
@@ -93,12 +108,12 @@ function fetchHost(parsed: ParsedProductUrl): string {
 const currencyCache = new Map<string, { currency: string | null; expiresAt: number }>();
 const CURRENCY_TTL_MS = 24 * 3600 * 1000;
 
-async function assertInrStore(host: string, ctx?: FetchContext): Promise<void> {
+async function assertInrStore(host: string, ctx: FetchContext | undefined, opts: HttpGetOptions): Promise<void> {
   let cached = currencyCache.get(host);
   if (!cached || cached.expiresAt < Date.now()) {
     let currency: string | null = null;
     try {
-      const res = await httpGet(`https://${host}/meta.json`, ctx, { profile: "xhr", accept: ACCEPT.json });
+      const res = await httpGet(`https://${host}/meta.json`, ctx, opts);
       currency = str((JSON.parse(res.body) as JsonObject).currency)?.toUpperCase() ?? null;
     } catch {
       // meta.json is optional; without it we assume an Indian shop rather than fail the listing.
@@ -117,12 +132,15 @@ interface ShopifyOption {
 }
 
 export function toSnapshot(product: JsonObject, parsed: ParsedProductUrl, fetchedAt: Date): ProductSnapshot {
-  const title = str(product.title);
-  if (!title) throw new StoreFetchError("parse", "Shopify product has no title");
+  const rawTitle = str(product.title);
+  if (!rawTitle) throw new StoreFetchError("parse", "Shopify product has no title");
+  const vendor = str(product.vendor);
 
   const options = readOptions(product);
   const sizeIdx = pickSizeOption(options);
   const colorIdx = options.findIndex((o, i) => i !== sizeIdx && /colou?r|shade/i.test(o.name));
+  // Only a listing without a colour option may take its colour from the title.
+  const { title, colorway } = cleanShopifyTitle(rawTitle, vendor, { extractColorway: colorIdx < 0 });
   const otherIdx = options.map((_, i) => i).filter((i) => i !== sizeIdx && i !== colorIdx);
 
   const rows: (VariantSnapshot & { rank: [number, number, number] })[] = [];
@@ -176,9 +194,9 @@ export function toSnapshot(product: JsonObject, parsed: ParsedProductUrl, fetche
     externalId: parsed.externalId,
     canonicalUrl: parsed.canonicalUrl,
     title,
-    brand: str(product.vendor) ?? null,
+    brand: vendor ?? null,
     imageUrl: absoluteUrl(str(product.featured_image) ?? str(arr(product.images)[0])),
-    colorLabel: colors.length === 1 ? colors[0]! : null,
+    colorLabel: colors.length === 1 ? colors[0]! : colorIdx < 0 ? colorway : null,
     currency: "INR",
     pricePaise: cheapest?.pricePaise ?? null,
     mrpPaise: cheapest?.mrpPaise ?? null,

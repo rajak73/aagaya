@@ -3,6 +3,7 @@ import { ajio } from "./adapters/ajio";
 import { demo } from "./adapters/demo";
 import { myntra } from "./adapters/myntra";
 import { shopify } from "./adapters/shopify";
+import { sanitizeSnapshot } from "./sanitize";
 import { extractUrls, nestedUrls } from "./url";
 import type { FetchContext, ParsedProductUrl, ProductSnapshot, StoreAdapter } from "./types";
 
@@ -55,8 +56,16 @@ export function parseUrl(url: URL, ctx?: FetchContext, depth = 0): ParsedProduct
 /**
  * Fetch a listing snapshot through its adapter. Throws StoreFetchError.
  * Only needs the fields persisted in the DB (adapter, storeSlug, domain, externalId, canonicalUrl).
- * The snapshot always carries `parsed.externalId`, so it upserts onto the same `products` row.
+ *
+ * Every snapshot passes sanitizeSnapshot (variant count, string lengths, canonical URL on the store's
+ * domain, http(s) image), whatever the adapter.
+ *
+ * `snapshot.externalId` is the listing's id as the store reports it, which can differ from
+ * `parsed.externalId`: an AJIO size-level link (/p/700189364003) returns its colour-level listing
+ * (700189364_black, with that canonicalUrl). Resolving a pasted link should key the listing by the
+ * snapshot's id so every link to one listing converges; re-checking a stored listing keeps the stored id.
  */
 export async function fetchProduct(parsed: ParsedProductUrl, ctx?: FetchContext): Promise<ProductSnapshot> {
-  return getAdapter(parsed.adapter).fetchProduct(parsed, ctx);
+  const snapshot = await getAdapter(parsed.adapter).fetchProduct(parsed, ctx);
+  return sanitizeSnapshot(snapshot, parsed);
 }

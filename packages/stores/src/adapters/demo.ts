@@ -1,4 +1,4 @@
-import { httpGet } from "../http";
+import { MAX_JSON_BYTES, httpGet } from "../http";
 import { arr, isObject, num, str } from "../json";
 import { decodeSegment, normalizeHost } from "../url";
 import {
@@ -65,6 +65,9 @@ export async function fetchDemoProduct(parsed: ParsedProductUrl, ctx?: FetchCont
   const res = await httpGet(`${base.origin}${base.path}/api/demo-store/products/${encodeURIComponent(parsed.externalId)}`, ctx, {
     profile: "api",
     useProxy: false,
+    // Our own server at DEMO_STORE_BASE_URL, usually http://localhost: exempt from the https-only hop rule.
+    allowHttp: true,
+    maxBytes: MAX_JSON_BYTES,
   });
   let body: unknown;
   try {

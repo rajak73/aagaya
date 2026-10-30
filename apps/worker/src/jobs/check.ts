@@ -127,9 +127,11 @@ export async function runCheck(deps: CheckDeps, data: CheckJobData): Promise<Che
   const problem = snapshotProblem(snap);
   if (problem) return fail("parse", problem);
   if (snap.externalId !== row.externalId) {
-    // e.g. a Shopify handle that was renamed and redirected. Keep the snapshot on our row so
-    // watches stay attached; variant ids (what watches point at) are unaffected.
-    log.warn(`check ${label}: adapter returned listing id ${snap.externalId}; keeping ${row.externalId}`);
+    // e.g. a renamed Shopify handle, or an AJIO listing first stored under a size-level code (the
+    // adapter now reports the colour-level code). Keep the snapshot on our row so watches stay
+    // attached; variant ids (what watches point at) are unaffected. Expected on every check of such
+    // a listing, hence debug.
+    log.debug(`check ${label}: adapter returned listing id ${snap.externalId}; keeping ${row.externalId}`);
     snap = { ...snap, externalId: row.externalId };
   }
 

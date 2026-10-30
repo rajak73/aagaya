@@ -40,19 +40,31 @@ export interface ChannelProvider {
 /**
  * A delivery failure, classified.
  * permanent      - will never succeed as-is (bad number, blocked bot, invalid template): fail now, no retries.
- * retryAfterMs   - provider asked us to slow down; the whole channel queue is paused for that long.
+ * retryAfterMs   - provider asked us to slow down for that long, without using up an attempt.
+ * throttleScope  - who is throttled: "provider" (default; the whole channel queue pauses) or just this
+ *                  "recipient" (e.g. Telegram's per-chat limit; only this job waits).
  * recipientGone  - the recipient can no longer be reached on this channel (e.g. blocked the bot).
+ * code           - "no_recipient": nothing to deliver to (the row is skipped, not failed).
  */
 export class ProviderError extends Error {
   readonly permanent: boolean;
   readonly status?: number;
   readonly code?: string;
   readonly retryAfterMs?: number;
+  readonly throttleScope: "provider" | "recipient";
   readonly recipientGone: boolean;
 
   constructor(
     message: string,
-    opts: { permanent: boolean; status?: number; code?: string; retryAfterMs?: number; recipientGone?: boolean; cause?: unknown },
+    opts: {
+      permanent: boolean;
+      status?: number;
+      code?: string;
+      retryAfterMs?: number;
+      throttleScope?: "provider" | "recipient";
+      recipientGone?: boolean;
+      cause?: unknown;
+    },
   ) {
     super(message, { cause: opts.cause });
     this.name = "ProviderError";
@@ -60,6 +72,7 @@ export class ProviderError extends Error {
     this.status = opts.status;
     this.code = opts.code;
     this.retryAfterMs = opts.retryAfterMs;
+    this.throttleScope = opts.throttleScope ?? "provider";
     this.recipientGone = opts.recipientGone ?? false;
   }
 }

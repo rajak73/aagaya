@@ -11,7 +11,8 @@ import {
   watches,
   type Database,
 } from "@aagaya/db";
-import type { Logger, NotificationStatus } from "@aagaya/shared";
+import type { Logger, NotificationStatus, StoreAdapterId } from "@aagaya/shared";
+import { channelBlocked, type ChannelPolicy } from "../channels";
 import { ProviderError, type ChannelProvider, type OutgoingAlert } from "../providers/types";
 import type { SendChannel } from "../queues";
 import type { Stats } from "../stats";
@@ -20,6 +21,7 @@ import { pushTag, toAlertContext } from "./context";
 export interface SendDeps {
   db: Database;
   providers: Record<SendChannel, ChannelProvider>;
+  channels: ChannelPolicy;
   log: Logger;
   stats?: Stats;
 }
@@ -33,14 +35,23 @@ export interface SendInput {
 
 export type SendOutcome =
   | { status: "sent" | "failed" | "skipped" | "noop" }
-  /** Transient failure: the caller throws so BullMQ retries (or pauses the queue for retryAfterMs). */
-  | { status: "retry"; error: Error; retryAfterMs?: number };
+  /**
+   * Transient failure: the caller throws so BullMQ retries. With retryAfterMs the provider throttled
+   * us: "queue" pauses the channel's whole queue, "job" only delays this one (one recipient is throttled).
+   */
+  | { status: "retry"; error: Error; retryAfterMs?: number; scope?: "queue" | "job" };
+
+/**
+ * Throttled retries don't use up the job's attempts, so this caps how often one row can be tried
+ * (the attempts column counts every try) before it is failed instead of left pending.
+ */
+export const MAX_DELIVERY_TRIES = 25;
 
 /**
  * Deliver one notification row through its channel's provider.
  * - permanent errors: status "failed" right away, no retries burned
  * - transient errors: error recorded, outcome "retry"; on the final attempt the row is "failed"
- * - recipient opted out / unlinked since fan-out: "skipped"
+ * - recipient opted out / unlinked since fan-out, or the channel isn't allowed: "skipped"
  * Rows that are no longer pending are left alone, so a duplicate job is a no-op.
  */
 export async function runSend(deps: SendDeps, input: SendInput): Promise<SendOutcome> {
@@ -51,7 +62,7 @@ export async function runSend(deps: SendDeps, input: SendInput): Promise<SendOut
     .update(notifications)
     .set({ attempts: sql`${notifications.attempts} + 1` })
     .where(and(eq(notifications.id, id), eq(notifications.status, "pending")))
-    .returning({ channel: notifications.channel });
+    .returning({ channel: notifications.channel, tries: notifications.attempts });
   if (!claim) return { status: "noop" };
   if (claim.channel === "inapp") {
     await finish(db, id, "sent", { provider: "inapp" });
@@ -62,7 +73,7 @@ export async function runSend(deps: SendDeps, input: SendInput): Promise<SendOut
   const alert = await loadAlert(db, id, channel);
   if (!alert) return { status: "noop" };
 
-  const unreachable = reachability(channel, alert.user);
+  const unreachable = channelBlocked(deps.channels, channel, alert.storeAdapter) ?? reachability(channel, alert.user);
   if (unreachable) {
     await finish(db, id, "skipped", { error: unreachable });
     log.info(`send #${id} ${channel} skipped: ${unreachable}`);
@@ -89,7 +100,7 @@ export async function runSend(deps: SendDeps, input: SendInput): Promise<SendOut
     if (err.recipientGone) await forgetRecipient(db, channel, alert.outgoing);
 
     const throttled = err.retryAfterMs !== undefined && !err.permanent;
-    const final = err.permanent || (!throttled && input.attempt >= input.maxAttempts);
+    const final = err.permanent || (throttled ? claim.tries >= MAX_DELIVERY_TRIES : input.attempt >= input.maxAttempts);
     if (final) {
       await finish(db, id, "failed", { provider: provider.name, error: err.message });
       deps.stats?.inc("sendFailed");
@@ -101,7 +112,8 @@ export async function runSend(deps: SendDeps, input: SendInput): Promise<SendOut
       .set({ provider: provider.name, error: err.message.slice(0, 500) })
       .where(eq(notifications.id, id));
     log.warn(`send #${id} ${channel} attempt ${input.attempt}/${input.maxAttempts} failed, will retry: ${err.message}`);
-    return { status: "retry", error: err, retryAfterMs: throttled ? err.retryAfterMs : undefined };
+    if (!throttled) return { status: "retry", error: err };
+    return { status: "retry", error: err, retryAfterMs: err.retryAfterMs, scope: err.throttleScope === "recipient" ? "job" : "queue" };
   }
 }
 
@@ -125,7 +137,15 @@ async function finish(
 
 interface LoadedAlert {
   outgoing: OutgoingAlert;
-  user: { phone: string | null; whatsappOptIn: boolean; email: string | null; emailOptIn: boolean; telegramChatId: string | null };
+  storeAdapter: StoreAdapterId | null;
+  user: {
+    phone: string | null;
+    whatsappOptIn: boolean;
+    email: string | null;
+    emailOptIn: boolean;
+    emailVerifiedAt: Date | null;
+    telegramChatId: string | null;
+  };
 }
 
 async function loadAlert(db: Database, id: number, channel: SendChannel): Promise<LoadedAlert | null> {
@@ -141,6 +161,7 @@ async function loadAlert(db: Database, id: number, channel: SendChannel): Promis
       whatsappOptIn: users.whatsappOptIn,
       email: users.email,
       emailOptIn: users.emailOptIn,
+      emailVerifiedAt: users.emailVerifiedAt,
       telegramChatId: users.telegramChatId,
       name: users.name,
       eventType: stockEvents.type,
@@ -152,7 +173,10 @@ async function loadAlert(db: Database, id: number, channel: SendChannel): Promis
       productPricePaise: products.pricePaise,
       productMrpPaise: products.mrpPaise,
       storeName: stores.name,
+      storeAdapter: stores.adapter,
       sizeLabel: variants.sizeLabel,
+      variantColorLabel: variants.colorLabel,
+      variantOptionValues: variants.optionValues,
       variantPricePaise: variants.pricePaise,
       variantMrpPaise: variants.mrpPaise,
       maxPricePaise: watches.maxPricePaise,
@@ -169,6 +193,7 @@ async function loadAlert(db: Database, id: number, channel: SendChannel): Promis
 
   return {
     user: r,
+    storeAdapter: r.storeAdapter,
     outgoing: {
       notificationId: id,
       channel,
@@ -190,7 +215,7 @@ function reachability(channel: SendChannel, u: LoadedAlert["user"]): string | nu
     case "telegram":
       return u.telegramChatId ? null : "Telegram not linked";
     case "email":
-      return !u.email ? "no email" : !u.emailOptIn ? "opted out of email" : null;
+      return !u.email ? "no email" : !u.emailVerifiedAt ? "email not confirmed" : !u.emailOptIn ? "opted out of email" : null;
     case "webpush":
       return null; // the provider checks subscriptions
   }

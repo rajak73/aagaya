@@ -1,10 +1,12 @@
+import { Worker } from "bullmq";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { notifications, otpCodes, sessions, stockEvents, telegramLinkTokens, type DbHandle } from "@aagaya/db";
-import { jobIds } from "@aagaya/shared";
-import { runHousekeeping, runRecoverySweep } from "../src/jobs/maintenance";
+import { eq, notifications, otpCodes, products, sessions, stockEvents, telegramLinkTokens, watches, type DbHandle } from "@aagaya/db";
+import { JOB_OPTIONS, jobIds } from "@aagaya/shared";
+import { runHousekeeping, runReconcile, runRecoverySweep } from "../src/jobs/maintenance";
 import { Queues } from "../src/queues";
 import {
   FakeStore,
+  addWatches,
   clearPrefix,
   createListing,
   createStore,
@@ -14,6 +16,7 @@ import {
   testDb,
   testRedis,
   uniquePrefix,
+  waitFor,
 } from "./helpers";
 
 let h: DbHandle;
@@ -94,5 +97,65 @@ describe("recovery sweep", () => {
     await runRecoverySweep(h.db, queues, memoryLogger());
     expect(await queues.fanout.count()).toBe(1);
     expect(await queues.send.whatsapp.count()).toBe(1);
+  });
+});
+
+describe("recovery sweep vs. jobs that used up their attempts", () => {
+  it("re-adds a fanout and a send whose last attempt failed (e.g. the database was down)", async () => {
+    const fake = new FakeStore();
+    const store = await createStore(h.db, "demo");
+    const l = await createListing(h.db, store, fake, "masala", [{ label: "UK 9", inStock: true }]);
+    const [ev] = await h.db
+      .insert(stockEvents)
+      .values({ productId: l.productId, variantId: l.sizeIds["UK 9"]!, type: "restock", createdAt: at(-20 * 60_000) })
+      .returning({ id: stockEvents.id });
+    const userId = await createUser(h.db);
+    const [n] = await h.db
+      .insert(notifications)
+      .values({ userId, eventId: ev!.id, channel: "whatsapp", title: "t", body: "b", createdAt: at(-5 * 60_000) })
+      .returning({ id: notifications.id });
+
+    // The real job options, on their last attempt.
+    await queues.fanout.add("fanout", { eventId: ev!.id }, { ...JOB_OPTIONS.fanout, attempts: 1, jobId: jobIds.fanout(ev!.id) });
+    await queues.send.whatsapp.add("send", { notificationId: n!.id }, { ...JOB_OPTIONS.send, attempts: 1, jobId: jobIds.send(n!.id) });
+    let failed = 0;
+    const down = [queues.fanout.name, queues.send.whatsapp.name].map((name) => {
+      const w = new Worker(name, async () => Promise.reject(new Error("connect ECONNREFUSED (database)")), { connection: redis, prefix });
+      w.on("failed", () => failed++);
+      return w;
+    });
+    try {
+      await waitFor(() => failed === 2, 10_000, "both jobs to fail");
+    } finally {
+      await Promise.all(down.map((w) => w.close()));
+    }
+    // removeOnFail: the ids are free again, so the sweep can re-add them.
+    expect(await queues.fanout.getJob(jobIds.fanout(ev!.id))).toBeUndefined();
+    expect(await queues.send.whatsapp.getJob(jobIds.send(n!.id))).toBeUndefined();
+
+    expect(await runRecoverySweep(h.db, queues, memoryLogger())).toEqual({ fanouts: 1, sends: 1 });
+    expect((await queues.fanout.getJobs(["waiting"])).map((j) => j.id)).toEqual([jobIds.fanout(ev!.id)]);
+    expect((await queues.send.whatsapp.getJobs(["waiting"])).map((j) => j.id)).toEqual([jobIds.send(n!.id)]);
+  });
+});
+
+describe("watcher_count reconciliation", () => {
+  it("fixes drifted listings and logs it; quiet when nothing drifted", async () => {
+    const fake = new FakeStore();
+    const store = await createStore(h.db, "demo");
+    const l = await createListing(h.db, store, fake, "masala", [{ label: "UK 9", inStock: false }]);
+    const userId = await createUser(h.db);
+    await addWatches(h.db, [{ userId, productId: l.productId, variantId: l.sizeIds["UK 9"]! }]);
+    const quiet = memoryLogger();
+    expect(await runReconcile(h.db, quiet)).toEqual({ fixed: [] });
+    expect(quiet.lines).toEqual([]);
+
+    // A writer that forgot refreshWatcherCount.
+    await h.db.update(watches).set({ status: "paused" }).where(eq(watches.productId, l.productId));
+    const log = memoryLogger();
+    expect(await runReconcile(h.db, log)).toEqual({ fixed: [l.productId] });
+    expect(log.lines.some((line) => line.includes("reconciled watcher_count on 1 listing(s)"))).toBe(true);
+    const [p] = await h.db.select().from(products).where(eq(products.id, l.productId));
+    expect(p!.watcherCount).toBe(0);
   });
 });

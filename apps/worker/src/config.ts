@@ -24,7 +24,7 @@ export interface WebPushConfig {
   subject: string;
 }
 
-/** Everything the worker needs from the environment, resolved once at boot. A null channel = dev outbox. */
+/** Everything the worker needs from the environment, resolved once at boot. A null channel = dev outbox (off in production). */
 export interface WorkerConfig {
   production: boolean;
   /** No trailing slash. */
@@ -64,9 +64,9 @@ export function workerConfigFromEnv(env: Env): WorkerConfig {
   };
 }
 
-/** { whatsapp: "live" | "dev", ... } for the boot log. */
-export function describeChannels(config: WorkerConfig): Record<string, "live" | "dev"> {
-  const mode = (on: unknown) => (on ? "live" : "dev");
+/** { whatsapp: "live" | "dev" | "off", ... } for the boot log. Production never uses the dev outbox. */
+export function describeChannels(config: WorkerConfig): Record<string, "live" | "dev" | "off"> {
+  const mode = (on: unknown) => (on ? "live" : config.production ? "off" : "dev");
   return {
     whatsapp: mode(config.whatsapp),
     telegram: mode(config.telegram),

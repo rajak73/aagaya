@@ -1,0 +1,24 @@
+{
+  "name": "@aagaya/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts"
+  },
+  "scripts": {
+    "generate": "drizzle-kit generate",
+    "migrate": "tsx --env-file=../../.env src/migrate.ts",
+    "seed": "tsx --env-file=../../.env src/seed.ts",
+    "studio": "drizzle-kit studio",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aagaya/shared": "workspace:*",
+    "@aagaya/stores": "workspace:*",
+    "drizzle-orm": "^0.45",
+    "postgres": "^3.4"
+  }
+}

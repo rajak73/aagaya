@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Relaxed Utility Cargo pants in stone">
+  <rect width="800" height="800" fill="#f1ebde"/>
+  <circle cx="400" cy="410" r="290" fill="#e2d6bc"/>
+  <circle cx="400" cy="410" r="290" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-dasharray="2 16" stroke-linecap="round" opacity=".35"/>
+  <g fill="#1b1b1b">
+    <path d="M128 176l9 24 24 9-24 9-9 24-9-24-24-9 24-9z"/>
+    <path d="M676 596l6 16 16 6-16 6-6 16-6-16-16-6 16-6z"/>
+  </g>
+  <circle cx="664" cy="190" r="12" fill="#8a7a55" stroke="#1b1b1b" stroke-width="5"/>
+  <circle cx="134" cy="600" r="8" fill="#c6ff3d" stroke="#1b1b1b" stroke-width="4"/>
+
+  <ellipse cx="400" cy="700" rx="200" ry="16" fill="#1b1b1b" opacity=".14"/>
+  <g stroke="#1b1b1b" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- legs -->
+    <path d="M282 150h236l18 120c14 120 20 260 22 410H424l-24-360-24 360H242c2-150 8-290 22-410z" fill="#cfc2a5"/>
+    <!-- waistband -->
+    <path d="M280 120h240v40H280z" fill="#bfb08f"/>
+    <!-- cargo pockets -->
+    <path d="M238 380h76v108h-80z" fill="#bfb08f"/>
+    <path d="M236 372h80v32h-82z" fill="#b0a17f"/>
+    <path d="M562 380h-76v108h80z" fill="#bfb08f"/>
+    <path d="M564 372h-80v32h82z" fill="#b0a17f"/>
+    <!-- hem cuffs -->
+    <path d="M242 650h134v30H242z" fill="#bfb08f"/>
+    <path d="M424 650h134v30H424z" fill="#bfb08f"/>
+  </g>
+  <!-- belt loops -->
+  <g fill="#cfc2a5" stroke="#1b1b1b" stroke-width="5" stroke-linejoin="round">
+    <rect x="304" y="114" width="14" height="54" rx="3"/>
+    <rect x="393" y="114" width="14" height="54" rx="3"/>
+    <rect x="482" y="114" width="14" height="54" rx="3"/>
+  </g>
+  <!-- button, fly, front pockets -->
+  <circle cx="400" cy="140" r="8" fill="#8a7a55" stroke="#1b1b1b" stroke-width="4"/>
+  <g fill="none" stroke="#1b1b1b" stroke-width="5" stroke-linecap="round">
+    <path d="M410 162c0 50-4 90-14 118"/>
+    <path d="M290 172c26 6 46 30 52 64"/>
+    <path d="M510 172c-26 6-46 30-52 64"/>
+  </g>
+  <!-- pocket flap snaps -->
+  <circle cx="276" cy="392" r="5" fill="#1b1b1b"/>
+  <circle cx="524" cy="392" r="5" fill="#1b1b1b"/>
+  <!-- seams -->
+  <g fill="none" stroke="#1b1b1b" stroke-width="3" stroke-dasharray="9 9" opacity=".45">
+    <path d="M254 540c36-8 76-8 112 0"/>
+    <path d="M434 540c36-8 76-8 112 0"/>
+    <path d="M244 420v62"/>
+    <path d="M556 420v62"/>
+  </g>
+  <path d="M300 210c-10 120-16 260-18 420" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".35"/>
+  <path d="M500 230c6 90 10 200 12 300" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".25"/>
+  <!-- strap tab -->
+  <path d="M530 236h22v52h-22z" fill="#1b1b1b" opacity=".85"/>
+</svg>

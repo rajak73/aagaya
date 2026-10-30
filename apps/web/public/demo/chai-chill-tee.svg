@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Chai and Chill oversized tee in washed black">
+  <rect width="800" height="800" fill="#f5e6d3"/>
+  <circle cx="400" cy="410" r="290" fill="#ead2b4"/>
+  <circle cx="400" cy="410" r="290" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-dasharray="2 16" stroke-linecap="round" opacity=".35"/>
+  <g fill="#1b1b1b">
+    <path d="M118 160l9 24 24 9-24 9-9 24-9-24-24-9 24-9z"/>
+    <path d="M682 590l6 16 16 6-16 6-6 16-6-16-16-6 16-6z"/>
+  </g>
+  <circle cx="676" cy="170" r="12" fill="#c98a4b" stroke="#1b1b1b" stroke-width="5"/>
+  <circle cx="130" cy="610" r="8" fill="#f3ead7" stroke="#1b1b1b" stroke-width="4"/>
+
+  <ellipse cx="400" cy="676" rx="230" ry="18" fill="#1b1b1b" opacity=".14"/>
+  <g stroke="#1b1b1b" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- body -->
+    <path d="M322 176c22 30 134 30 156 0l122 40 108 166-92 54-36-56 4 264c-90 22-278 22-368 0l4-264-36 56-92-54 108-166z" fill="#303034"/>
+    <!-- back neck (inside) -->
+    <path d="M322 176c22 30 134 30 156 0-14 26-142 26-156 0z" fill="#1f1f22"/>
+    <!-- collar rib -->
+    <path d="M318 172c24 46 140 46 164 0" fill="none" stroke-width="7"/>
+  </g>
+  <path d="M330 186c24 30 116 30 140 0" fill="none" stroke="#4a4a50" stroke-width="10" stroke-linecap="round"/>
+  <!-- wash texture -->
+  <g fill="#47474d" opacity=".55">
+    <path d="M240 420c30-10 60 0 70 24-30 12-60 6-70-24z"/>
+    <path d="M500 560c40-14 80-4 92 22-40 12-80 8-92-22z"/>
+    <path d="M200 300c20-14 40-16 56-6-12 18-34 22-56 6z"/>
+    <path d="M560 280c16-8 34-6 44 6-16 10-32 10-44-6z"/>
+  </g>
+  <!-- sleeve hems + side seams -->
+  <g fill="none" stroke="#1b1b1b" stroke-width="4" stroke-dasharray="10 9" opacity=".7">
+    <path d="M110 368l84 50"/>
+    <path d="M690 368l-84 50"/>
+    <path d="M222 646c90 18 266 18 356 0"/>
+  </g>
+  <!-- graphic: cutting chai -->
+  <g stroke="#1b1b1b" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M362 300l76 0-10 96h-56z" fill="#f3ead7"/>
+    <path d="M368 330h64l-7 66h-50z" fill="#c98a4b"/>
+    <path d="M374 300l4 96M394 300v96M406 300v96M426 300l-4 96" stroke="#1b1b1b" stroke-width="2.5" opacity=".35"/>
+  </g>
+  <g fill="none" stroke="#f3ead7" stroke-width="6" stroke-linecap="round">
+    <path d="M384 286c-10-12 10-20 0-34"/>
+    <path d="M408 286c-10-12 10-20 0-34"/>
+  </g>
+  <text x="400" y="452" text-anchor="middle" font-family="'Arial Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="40" fill="#f3ead7" letter-spacing="2">CHAI &amp; CHILL</text>
+  <text x="400" y="486" text-anchor="middle" font-family="'Courier New',monospace" font-weight="700" font-size="18" fill="#c98a4b" letter-spacing="4">EST. TAPRI · 4 PM</text>
+</svg>

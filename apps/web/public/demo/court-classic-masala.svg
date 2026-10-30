@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Court Classic Lo Masala sneaker in turmeric and white">
+  <rect width="800" height="800" fill="#fff3d1"/>
+  <circle cx="400" cy="400" r="290" fill="#ffe08f"/>
+  <circle cx="400" cy="400" r="290" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-dasharray="2 16" stroke-linecap="round" opacity=".35"/>
+  <g fill="#1b1b1b">
+    <path d="M660 150l9 24 24 9-24 9-9 24-9-24-24-9 24-9z"/>
+    <path d="M124 590l6 16 16 6-16 6-6 16-6-16-16-6 16-6z"/>
+  </g>
+  <circle cx="140" cy="190" r="12" fill="#e8a317" stroke="#1b1b1b" stroke-width="5"/>
+  <circle cx="676" cy="585" r="8" fill="#fffaf0" stroke="#1b1b1b" stroke-width="4"/>
+
+  <g transform="translate(-55 -58) scale(1.08)">
+    <ellipse cx="420" cy="590" rx="262" ry="20" fill="#1b1b1b" opacity=".14"/>
+    <g stroke="#1b1b1b" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+      <!-- upper -->
+      <path d="M170 500c-5-50 10-90 45-115 35 10 70 20 100 15 15-28 30-45 50-50 15-2 27 6 29 16 66 29 146 54 216 74 40 12 65 35 64 60z" fill="#fffaf0"/>
+      <!-- heel tab -->
+      <path d="M170 500c-5-50 10-90 45-115 18 30 26 70 24 115z" fill="#e8a317"/>
+      <!-- mudguard / toe overlay -->
+      <path d="M520 420c60 18 120 34 140 60 10 12 14 20 14 20H540c4-30 0-56-20-80z" fill="#e8a317"/>
+      <!-- eyestay -->
+      <path d="M362 352c66 29 146 54 216 74l-16 26c-70-20-150-46-212-76z" fill="#e8a317"/>
+      <!-- paisley side emblem -->
+      <path d="M290 470c-4-40 44-58 80-36 30 18 58 26 92 12-26 40-86 56-136 50-22-3-34-12-36-26z" fill="#e8a317"/>
+      <!-- tongue -->
+      <path d="M352 354c4-30 28-46 46-40 12 4 16 16 12 28z" fill="#fffaf0"/>
+      <!-- cupsole -->
+      <path d="M160 494h516c16 6 16 52 0 60H170c-16-6-20-50-10-60z" fill="#fffaf0"/>
+      <!-- gum outsole -->
+      <path d="M170 554h506c-4 12-14 18-28 19H190c-12-1-20-8-20-19z" fill="#c7863a"/>
+    </g>
+    <!-- paisley eye -->
+    <circle cx="322" cy="462" r="10" fill="#fffaf0" stroke="#1b1b1b" stroke-width="5"/>
+    <!-- cupsole stitching + band -->
+    <path d="M176 510h492" stroke="#1b1b1b" stroke-width="3" stroke-dasharray="10 9" opacity=".5"/>
+    <path d="M168 530h510" stroke="#e8a317" stroke-width="8"/>
+    <!-- toe perforations -->
+    <g fill="#1b1b1b" opacity=".55">
+      <circle cx="590" cy="462" r="4"/><circle cx="612" cy="468" r="4"/><circle cx="634" cy="476" r="4"/>
+      <circle cx="600" cy="480" r="4"/><circle cx="622" cy="486" r="4"/><circle cx="644" cy="492" r="4"/>
+    </g>
+    <!-- laces -->
+    <g stroke-linecap="round">
+      <g stroke="#1b1b1b" stroke-width="17">
+        <path d="M384 360l14 20M418 374l14 20M452 386l13 20M486 397l13 20M520 407l12 20"/>
+      </g>
+      <g stroke="#fffaf0" stroke-width="8">
+        <path d="M384 360l14 20M418 374l14 20M452 386l13 20M486 397l13 20M520 407l12 20"/>
+      </g>
+    </g>
+    <!-- shine -->
+    <path d="M226 410c26 8 56 12 84 10" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+    <path d="M200 470c-2-22 4-40 14-54" fill="none" stroke="#1b1b1b" stroke-width="3" stroke-dasharray="9 9" opacity=".45"/>
+  </g>
+</svg>

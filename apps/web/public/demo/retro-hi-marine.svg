@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Retro Hi Marine Drive high-top sneaker in navy and sail">
+  <rect width="800" height="800" fill="#e3eafb"/>
+  <circle cx="400" cy="400" r="290" fill="#c9d6f6"/>
+  <circle cx="400" cy="400" r="290" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-dasharray="2 16" stroke-linecap="round" opacity=".35"/>
+  <g fill="#1b1b1b">
+    <path d="M136 150l9 24 24 9-24 9-9 24-9-24-24-9 24-9z"/>
+    <path d="M676 560l6 16 16 6-16 6-6 16-6-16-16-6 16-6z"/>
+  </g>
+  <circle cx="668" cy="176" r="12" fill="#1f2f5c" stroke="#1b1b1b" stroke-width="5"/>
+  <circle cx="128" cy="560" r="8" fill="#f3ead7" stroke="#1b1b1b" stroke-width="4"/>
+
+  <g transform="translate(-50 -30) scale(1.06)">
+    <ellipse cx="420" cy="600" rx="262" ry="20" fill="#1b1b1b" opacity=".14"/>
+    <g stroke="#1b1b1b" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+      <!-- tongue (behind) -->
+      <path d="M326 290c-2-40 10-70 38-74 26-3 40 14 38 40l-6 52z" fill="#f3ead7"/>
+      <!-- upper -->
+      <path d="M176 508c-10-90-6-170 22-246 36-8 78-6 116 4 8 24 14 46 22 70 22 4 44 10 64 22 54 36 120 70 186 90 48 15 86 38 88 66z" fill="#f3ead7"/>
+      <!-- collar / heel panel -->
+      <path d="M176 508c-10-90-6-170 22-246 36-8 78-6 116 4 8 24 14 46 22 70-40 6-80 30-102 70-14 30-22 64-24 102z" fill="#1f2f5c"/>
+      <!-- eyestay -->
+      <path d="M336 336c22 4 44 10 64 22 54 36 120 70 186 90l-20 30c-70-22-138-56-196-96-12-8-24-12-38-14z" fill="#1f2f5c"/>
+      <!-- toe cap -->
+      <path d="M560 452c46 12 112 30 114 56H572c0-20-4-38-12-56z" fill="#1f2f5c"/>
+      <!-- ankle emblem disc -->
+      <circle cx="254" cy="318" r="26" fill="#f3ead7"/>
+      <!-- midsole -->
+      <path d="M166 502c150 6 360 10 508 6 16 8 16 44-2 52-150 8-366 8-498 4-18-8-20-50-8-62z" fill="#f3ead7"/>
+      <!-- outsole -->
+      <path d="M174 564c130 4 348 4 498-4-4 12-16 19-34 20H192c-12-1-20-7-18-16z" fill="#1f2f5c"/>
+    </g>
+    <!-- wave in emblem: Marine Drive -->
+    <path d="M236 322c6-8 12-8 18 0s12 8 18 0" fill="none" stroke="#1f2f5c" stroke-width="5" stroke-linecap="round"/>
+    <!-- midsole stripe + stitching -->
+    <path d="M180 532c150 4 340 6 490 2" stroke="#1f2f5c" stroke-width="7" stroke-linecap="round"/>
+    <path d="M200 516c140 4 330 6 460 2" stroke="#1b1b1b" stroke-width="3" stroke-dasharray="9 9" opacity=".45"/>
+    <!-- laces -->
+    <g stroke-linecap="round">
+      <g stroke="#1b1b1b" stroke-width="17">
+        <path d="M356 300l12 22M384 326l13 21M416 348l13 21M450 368l13 21M484 386l13 20M518 402l12 20"/>
+      </g>
+      <g stroke="#f3ead7" stroke-width="8">
+        <path d="M356 300l12 22M384 326l13 21M416 348l13 21M450 368l13 21M484 386l13 20M518 402l12 20"/>
+      </g>
+    </g>
+    <!-- perforations + shine -->
+    <g fill="#1b1b1b" opacity=".5">
+      <circle cx="604" cy="472" r="4"/><circle cx="626" cy="478" r="4"/><circle cx="648" cy="486" r="4"/>
+      <circle cx="614" cy="490" r="4"/><circle cx="636" cy="494" r="4"/>
+    </g>
+    <path d="M212 290c4-12 8-20 12-26" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".55"/>
+    <path d="M380 420c40 18 90 34 130 42" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".7"/>
+  </g>
+</svg>

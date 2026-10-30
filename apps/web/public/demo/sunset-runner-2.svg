@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Sunset Runner 2 sneaker in coral and cream">
+  <rect width="800" height="800" fill="#ffe7dc"/>
+  <circle cx="400" cy="400" r="290" fill="#ffd3c2"/>
+  <circle cx="400" cy="400" r="290" fill="none" stroke="#1b1b1b" stroke-width="4" stroke-dasharray="2 16" stroke-linecap="round" opacity=".35"/>
+  <g fill="#1b1b1b">
+    <path d="M128 168l9 24 24 9-24 9-9 24-9-24-24-9 24-9z"/>
+    <path d="M664 600l6 16 16 6-16 6-6 16-6-16-16-6 16-6z"/>
+  </g>
+  <circle cx="672" cy="190" r="13" fill="#ff6b4a" stroke="#1b1b1b" stroke-width="5"/>
+  <circle cx="150" cy="560" r="8" fill="#ffb547" stroke="#1b1b1b" stroke-width="4"/>
+  <g transform="translate(-59 -62) scale(1.08)">
+  <ellipse cx="415" cy="596" rx="262" ry="20" fill="#1b1b1b" opacity=".14"/>
+
+  <g stroke="#1b1b1b" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- heel pull tab -->
+    <path d="M206 370c-12-26-4-48 14-54 10 16 9 36 0 58z" fill="#d9452a"/>
+    <!-- upper -->
+    <path d="M168 505c-8-55 7-110 47-143 30 10 60 30 90 30 15-32 30-57 47-66 20-6 32 4 36 19 62 35 132 65 202 90 50 17 82 45 80 77z" fill="#ff6b4a"/>
+    <!-- heel counter overlay -->
+    <path d="M168 505c-6-50 7-95 37-130 22 45 32 88 33 130z" fill="#fff3e0"/>
+    <!-- sunset sweep overlay -->
+    <path d="M250 488C320 474 400 440 470 410c30-12 50-6 42 10-42 42-142 68-250 80z" fill="#fff3e0"/>
+    <!-- toe cap -->
+    <path d="M560 432c52 16 106 40 110 80l-78-4c-6-30-18-54-32-76z" fill="#fff3e0"/>
+    <!-- tongue -->
+    <path d="M340 332c8-34 42-40 52-14 4 12 0 22-4 28-16-6-32-10-48-14z" fill="#fff3e0"/>
+    <!-- midsole -->
+    <path d="M160 498c140 7 360 14 512 8 18 9 18 39-4 50-148 10-368 10-496 4-22-8-24-50-12-62z" fill="#fff3e0"/>
+    <!-- outsole -->
+    <path d="M172 560c128 6 348 6 496-4-4 12-18 20-38 21H190c-12-1-20-7-18-17z" fill="#d9452a"/>
+  </g>
+  <!-- midsole wave -->
+  <path d="M206 532c90-14 150 16 240 0s150-16 206-2" fill="none" stroke="#ff6b4a" stroke-width="10" stroke-linecap="round"/>
+  <!-- sun emblem -->
+  <g stroke="#1b1b1b" stroke-width="5" stroke-linecap="round">
+    <path d="M300 468a24 24 0 0 1 48 0z" fill="#ffb547" stroke-linejoin="round"/>
+    <path d="M324 430v-10M296 442l-7-7M352 442l7-7" fill="none"/>
+  </g>
+  <!-- laces -->
+  <g stroke-linecap="round">
+    <g stroke="#1b1b1b" stroke-width="17">
+      <path d="M380 356l18 20M414 372l17 21M448 387l16 21M482 401l15 21M516 414l13 21"/>
+    </g>
+    <g stroke="#fff3e0" stroke-width="8">
+      <path d="M380 356l18 20M414 372l17 21M448 387l16 21M482 401l15 21M516 414l13 21"/>
+    </g>
+  </g>
+  <!-- stitching + shine -->
+  <path d="M572 446c34 12 72 32 84 58" fill="none" stroke="#1b1b1b" stroke-width="3" stroke-dasharray="9 9" opacity=".45"/>
+  <path d="M190 470c-2-30 6-58 22-80" fill="none" stroke="#1b1b1b" stroke-width="3" stroke-dasharray="9 9" opacity=".45"/>
+  <path d="M430 372c40 16 82 32 118 44" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".45"/>
+  <path d="M232 380c14 6 30 12 44 12" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".5"/>
+  </g>
+</svg>

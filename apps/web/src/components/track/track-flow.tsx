@@ -1,0 +1,635 @@
+"use client";
+
+import Link from "next/link";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useMemo, useState } from "react";
+import useSWR, { useSWRConfig } from "swr";
+import { toast } from "sonner";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  BellRing,
+  IndianRupee,
+  MessageCircle,
+  RefreshCw,
+  ShoppingBag,
+  Sparkles,
+  TriangleAlert,
+  Users,
+} from "lucide-react";
+import { formatPaise, maskPhone } from "@aagaya/shared";
+import { OtpLogin } from "@/components/auth/otp-login";
+import { PushNudgeButton, TelegramNudgeButton } from "@/components/channels/channel-controls";
+import { PasteLinkForm } from "@/components/paste-link-form";
+import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
+import { LiveDot, Sticker } from "@/components/ui/bits";
+import { AnchorButton, Button, LinkButton } from "@/components/ui/button";
+import { Sheet } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import { api, ApiClientError, isApiError, keys } from "@/lib/api";
+import { celebrate } from "@/lib/confetti";
+import type { ProductDTO, StoreDTO, UserDTO, VariantDTO, WatchDTO } from "@/lib/contracts";
+import { hostOf, LOADING_LINES, resolveErrorCopy } from "@/lib/copy";
+import { useChannels, useMe, useNow } from "@/lib/hooks";
+import { useOnLoggedIn } from "@/lib/session-client";
+import { FALLBACK_STORES } from "@/lib/stores";
+import { cn, plural, timeAgo } from "@/lib/utils";
+import { isSoldOut, SizeGrid } from "./size-grid";
+
+/* ------------------------------------------------------------------ loading */
+
+function ResolveLoading({ url }: { url: string }) {
+  const [line, setLine] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setLine((l) => Math.min(l + 1, LOADING_LINES.length - 1)), 1700);
+    return () => clearInterval(t);
+  }, []);
+  const host = hostOf(url);
+  return (
+    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12" aria-busy="true">
+      <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:gap-12">
+        <div className="relative aspect-square overflow-hidden rounded-[32px] border-2 border-ink bg-card">
+          <div className="skeleton absolute inset-0 rounded-none" />
+          <div className="absolute inset-0 grid place-items-center">
+            <motion.div
+              className="grid size-28 place-items-center rounded-3xl border-2 border-ink bg-volt shadow-hard"
+              animate={{ rotate: [0, -8, 8, -4, 0], y: [0, -6, 0] }}
+              transition={{ repeat: Infinity, duration: 1.6, ease: "easeInOut" }}
+            >
+              <ShoppingBag className="size-12" strokeWidth={2.2} aria-hidden />
+            </motion.div>
+          </div>
+        </div>
+        <div>
+          {host ? (
+            <span className="inline-flex max-w-full items-center gap-2 rounded-full border-2 border-ink bg-card px-3 py-1 text-sm font-semibold">
+              <LiveDot /> <span className="truncate">{host}</span>
+            </span>
+          ) : null}
+          <div className="mt-5 h-[88px] sm:h-[112px]" role="status" aria-live="polite">
+            <AnimatePresence mode="wait">
+              <motion.p
+                key={line}
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -14 }}
+                transition={{ duration: 0.25 }}
+                className="display text-[44px] sm:text-6xl"
+              >
+                {LOADING_LINES[line]}
+              </motion.p>
+            </AnimatePresence>
+          </div>
+          <div className="mt-6 space-y-3">
+            <div className="skeleton h-4 w-24" />
+            <div className="skeleton h-7 w-4/5" />
+            <div className="skeleton h-6 w-40" />
+          </div>
+          <div className="mt-8 grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+            {Array.from({ length: 6 }, (_, i) => (
+              <motion.div
+                key={i}
+                className="skeleton h-[68px] rounded-2xl"
+                animate={{ scale: [1, 1.06, 1] }}
+                transition={{ repeat: Infinity, duration: 1.2, delay: i * 0.12 }}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ errors */
+
+function ResolveError({ error, url, onRetry, retrying }: { error: unknown; url: string; onRetry: () => void; retrying: boolean }) {
+  const code = error instanceof ApiClientError ? error.code : "INTERNAL";
+  const copy = resolveErrorCopy(code, url);
+  const { data } = useSWR<{ stores: StoreDTO[] }>(copy.stores ? "/api/stores" : null);
+  const apiStores = data?.stores ?? [];
+  const stores = apiStores.some((s) => s.adapter !== "demo")
+    ? apiStores
+    : [...FALLBACK_STORES.filter((s) => s.adapter !== "demo"), ...apiStores.filter((s) => s.adapter === "demo")];
+
+  return (
+    <div className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
+      <div className="rounded-[32px] border-2 border-ink bg-card p-6 shadow-hard-lg sm:p-10">
+        <div className="grid size-14 -rotate-6 place-items-center rounded-2xl border-2 border-ink bg-hot shadow-hard-sm">
+          <TriangleAlert className="size-7" aria-hidden />
+        </div>
+        <h1 className="display mt-6 text-[44px] sm:text-6xl">{copy.title}</h1>
+        <p className="mt-3 text-lg leading-relaxed text-ink/75">{copy.body}</p>
+        <p className="mt-4 truncate rounded-xl bg-paper px-3 py-2 font-mono text-xs text-muted" title={url}>
+          {url}
+        </p>
+
+        {copy.stores ? (
+          <ul className="mt-6 flex flex-wrap gap-2">
+            {stores.map((s) => (
+              <li key={s.slug}>
+                <StoreBadge store={s} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {copy.retry ? (
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button variant="volt" size="lg" onClick={onRetry} loading={retrying}>
+              <RefreshCw className="size-5" aria-hidden /> Try again
+            </Button>
+            <LinkButton href="/" variant="outline" size="lg">
+              Paste another link
+            </LinkButton>
+          </div>
+        ) : null}
+
+        {copy.repaste ? (
+          <div className="mt-8">
+            <p className="mb-3 text-sm font-semibold">Try another link</p>
+            <PasteLinkForm size="md" />
+          </div>
+        ) : null}
+
+        <p className="mt-8 border-t-2 border-dashed border-ink/15 pt-5 text-sm text-muted">
+          Just exploring?{" "}
+          <Link href="/demo-store" className="font-semibold text-ink underline decoration-volt decoration-[3px] underline-offset-4">
+            Try the demo store
+          </Link>{" "}
+          — it works end to end.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ success */
+
+function demoIdFromUrl(url: string): string | null {
+  try {
+    const parts = new URL(url).pathname.split("/").filter(Boolean);
+    return parts[0] === "demo-store" && parts[1] === "p" && parts[2] ? parts[2] : null;
+  } catch {
+    return null;
+  }
+}
+
+function channelsFor(user: UserDTO | null) {
+  if (!user) return ["In-app inbox"];
+  const out: string[] = [];
+  if (user.whatsappOptIn && user.phone) out.push(`WhatsApp (${maskPhone(user.phone)})`);
+  if (user.telegramLinked) out.push(user.telegramUsername ? `Telegram (@${user.telegramUsername})` : "Telegram");
+  if (user.pushSubscriptions > 0) out.push("Browser push");
+  if (user.emailOptIn && user.email) out.push("Email");
+  out.push("In-app inbox");
+  return out;
+}
+
+function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[] }) {
+  const { user } = useMe();
+  const { data: channels } = useChannels();
+  const demoId = product.store.adapter === "demo" ? demoIdFromUrl(product.url) : null;
+  const via = channelsFor(user);
+  const isDev = process.env.NODE_ENV !== "production";
+
+  return (
+    <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 sm:py-14">
+      <motion.div
+        initial={{ opacity: 0, y: 24, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: "spring", stiffness: 260, damping: 22 }}
+        className="relative overflow-hidden rounded-[32px] border-2 border-ink bg-volt p-6 shadow-hard-lg sm:p-10"
+      >
+        <Sticker tone="ink" rotate={-4}>
+          <BellRing className="size-3.5" aria-hidden /> Watch on
+        </Sticker>
+        <h1 className="display mt-5 text-[52px] sm:text-7xl" tabIndex={-1}>
+          Done! Hum bata denge jab aa jaye.
+        </h1>
+        <p className="mt-4 text-lg text-ink/80">
+          We&apos;re watching{" "}
+          <b>
+            {watches.length === 1 ? watches[0].variant.sizeLabel : plural(watches.length, "size")}
+          </b>{" "}
+          of {product.brand ? `${product.brand} ` : ""}
+          {product.title}. One ping the moment it&apos;s back — then you go cop.
+        </p>
+
+        <div className="mt-6 flex items-center gap-4 rounded-2xl border-2 border-ink bg-card p-3">
+          <ProductImage src={product.imageUrl} alt="" className="size-20 shrink-0 rounded-xl border-2 border-ink" />
+          <div className="min-w-0">
+            <p className="truncate font-bold">{product.title}</p>
+            <ul className="mt-2 flex flex-wrap gap-1.5">
+              {watches.map((w) => (
+                <li key={w.id} className="rounded-lg border-2 border-ink bg-volt px-2 py-0.5 text-sm font-bold">
+                  {w.variant.sizeLabel}
+                </li>
+              ))}
+            </ul>
+            {watches[0]?.maxPricePaise ? (
+              <p className="mt-1.5 text-xs text-muted">Only if it&apos;s {formatPaise(watches[0].maxPricePaise)} or less</p>
+            ) : null}
+          </div>
+        </div>
+
+        <p className="mt-5 text-sm text-ink/75">
+          <MessageCircle className="mr-1 inline size-4 align-[-3px]" aria-hidden />
+          Alerts go to: {via.join(" · ")}
+        </p>
+      </motion.div>
+
+      <motion.section
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.25 }}
+        className="mt-6 rounded-[28px] border-2 border-ink bg-card p-6 sm:p-8"
+        aria-labelledby="faster-title"
+      >
+        <h2 id="faster-title" className="text-xl font-bold">
+          Want it even faster?
+        </h2>
+        <p className="mt-1 text-[15px] text-muted">Restocks sell out in minutes. Add a second channel so you never miss the ping.</p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <PushNudgeButton />
+          {channels?.telegram || channels?.telegramBotUsername ? <TelegramNudgeButton /> : null}
+        </div>
+      </motion.section>
+
+      {demoId ? (
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.4 }}
+          className="mt-6 rounded-[28px] border-2 border-dashed border-ink bg-paper p-6 sm:p-8"
+        >
+          <p className="flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-muted uppercase">
+            <Sparkles className="size-3.5" aria-hidden /> Demo time
+          </p>
+          <h2 className="mt-2 text-xl font-bold">Now restock it yourself</h2>
+          <p className="mt-1 text-[15px] text-muted">
+            Open the demo product, flip your size back in stock from the store-admin panel and watch the alert land.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <LinkButton href={`/demo-store/p/${demoId}`} variant="primary">
+              Open store admin <ArrowRight className="size-4" aria-hidden />
+            </LinkButton>
+            {isDev ? (
+              <LinkButton href="/dev/outbox" variant="outline">
+                Watch the outbox <ArrowUpRight className="size-4" aria-hidden />
+              </LinkButton>
+            ) : null}
+          </div>
+        </motion.section>
+      ) : null}
+
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+        <LinkButton href="/dashboard" variant="primary" size="lg" className="sm:flex-1">
+          See my watchlist
+        </LinkButton>
+        <LinkButton href="/#track" variant="outline" size="lg" className="sm:flex-1">
+          Track another product
+        </LinkButton>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ main */
+
+export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes?: string[] }) {
+  const { user } = useMe();
+  const { mutate: globalMutate } = useSWRConfig();
+  const onLoggedIn = useOnLoggedIn();
+  const now = useNow();
+
+  const { data, error, isLoading, isValidating, mutate } = useSWR(["resolve", url], () => api.resolve(url), {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    shouldRetryOnError: false,
+  });
+  const product = data?.product ?? null;
+
+  const [picked, setPicked] = useState<Set<number> | null>(null);
+  const [priceOn, setPriceOn] = useState(false);
+  const [priceRupees, setPriceRupees] = useState("");
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [created, setCreated] = useState<WatchDTO[] | null>(null);
+
+  const priceTargetPaise = priceOn && priceRupees ? Math.round(Number(priceRupees) * 100) || null : null;
+  const currentPrice = product?.pricePaise ?? null;
+  const priceBelowCurrent = priceTargetPaise !== null && currentPrice !== null && priceTargetPaise < currentPrice;
+
+  const watchable = (v: VariantDTO) =>
+    isSoldOut(v) || (priceTargetPaise !== null && (v.pricePaise ?? currentPrice ?? 0) > priceTargetPaise);
+
+  // Until the user taps something, pre-select sizes from ?sizes= (e.g. coming from a product page).
+  const selected = useMemo(() => {
+    if (picked) return picked;
+    if (!product || !preselectSizes?.length) return new Set<number>();
+    const wanted = new Set(preselectSizes.map((s) => s.trim().toLowerCase()));
+    return new Set(product.variants.filter((v) => isSoldOut(v) && wanted.has(v.sizeLabel.toLowerCase())).map((v) => v.id));
+  }, [picked, product, preselectSizes]);
+
+  const effective = product ? product.variants.filter((v) => selected.has(v.id) && watchable(v)) : [];
+  const inStock = product ? product.variants.filter((v) => !isSoldOut(v)) : [];
+  const allInStock = product ? product.variants.length > 0 && inStock.length === product.variants.length : false;
+
+  const toggle = (v: VariantDTO) => {
+    const next = new Set(selected);
+    if (next.has(v.id)) next.delete(v.id);
+    else next.add(v.id);
+    setPicked(next);
+  };
+
+  const createWatches = async () => {
+    if (!product || effective.length === 0) return;
+    setSubmitting(true);
+    try {
+      const res = await api.createWatches({
+        productId: product.id,
+        variantIds: effective.map((v) => v.id),
+        maxPricePaise: priceTargetPaise,
+      });
+      setCreated(res.watches);
+      void globalMutate(keys.watches);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      void celebrate();
+    } catch (err) {
+      if (isApiError(err, "UNAUTHORIZED")) {
+        setLoginOpen(true);
+      } else if (isApiError(err, "NOT_WATCHABLE")) {
+        toast("Arre! One of those sizes just came back in stock", {
+          description: "Grab it now — we've refreshed the sizes.",
+          action: { label: "Buy now", onClick: () => window.open(product.buyUrl, "_blank", "noopener") },
+          duration: 10_000,
+        });
+        setPicked(null);
+        void mutate();
+      } else if (isApiError(err, "RATE_LIMITED")) {
+        toast.error("Too many requests — give it a few seconds.");
+      } else {
+        toast.error("Couldn't save your watch", { description: err instanceof Error ? err.message : undefined });
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const onNotify = () => {
+    if (effective.length === 0) {
+      toast("Pick at least one size first 👟");
+      return;
+    }
+    if (!user) {
+      setLoginOpen(true);
+      return;
+    }
+    void createWatches();
+  };
+
+  if (isLoading && !product) return <ResolveLoading url={url} />;
+  if (error && !product) return <ResolveError error={error} url={url} onRetry={() => void mutate()} retrying={isValidating} />;
+  if (!product) return <ResolveLoading url={url} />;
+  if (created) return <Success product={product} watches={created} />;
+
+  const ctaLabel =
+    effective.length === 0 ? "Pick a size" : effective.length === 1 ? `Notify me · ${effective[0].sizeLabel}` : `Notify me · ${effective.length} sizes`;
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-4 pt-5 pb-32 sm:px-6 sm:pt-8 lg:pb-16">
+      <Link href="/" className="inline-flex items-center gap-1.5 rounded-lg py-1 text-sm font-semibold text-muted hover:text-ink">
+        <ArrowLeft className="size-4" aria-hidden /> Paste another link
+      </Link>
+
+      <div className="mt-4 grid gap-7 lg:grid-cols-[1fr_1.05fr] lg:gap-12">
+        {/* image (desktop) */}
+        <div className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
+          <div className="relative">
+            <ProductImage
+              src={product.imageUrl}
+              alt={product.title}
+              eager
+              className="aspect-square rounded-[32px] border-2 border-ink shadow-hard-lg"
+              imgClassName="object-contain bg-card"
+            />
+            <div className="absolute top-4 left-4">
+              <StoreBadge store={product.store} />
+            </div>
+            {product.watcherCount > 0 ? (
+              <div className="absolute right-4 bottom-4">
+                <Sticker tone="ink" rotate={3}>
+                  <Users className="size-3.5" aria-hidden /> {plural(product.watcherCount, "person", "people")} watching
+                </Sticker>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {/* details */}
+        <div>
+          {/* compact header (phones): sizes stay above the fold */}
+          <div className="flex items-start gap-4 lg:hidden">
+            <ProductImage
+              src={product.imageUrl}
+              alt={product.title}
+              eager
+              className="size-28 shrink-0 rounded-2xl border-2 border-ink shadow-hard-sm"
+              imgClassName="object-contain bg-card"
+            />
+            <div className="min-w-0 pt-0.5">
+              <StoreBadge store={product.store} size="xs" />
+              <h1 className="mt-2 text-xl leading-tight font-bold tracking-tight">{product.title}</h1>
+              <p className="mt-0.5 truncate text-sm text-muted">
+                {[product.brand, product.colorLabel].filter(Boolean).join(" · ")}
+              </p>
+              <Price pricePaise={product.pricePaise} mrpPaise={product.mrpPaise} size="sm" className="mt-1.5" />
+            </div>
+          </div>
+          <div className="hidden lg:block">
+            {product.brand ? (
+              <p className="font-mono text-xs font-medium tracking-[0.16em] text-muted uppercase">{product.brand}</p>
+            ) : null}
+            <h1 className="mt-2 text-4xl leading-[1.1] font-bold tracking-tight">{product.title}</h1>
+            {product.colorLabel ? <p className="mt-1.5 text-[15px] text-muted">{product.colorLabel}</p> : null}
+            <Price pricePaise={product.pricePaise} mrpPaise={product.mrpPaise} size="lg" className="mt-4" />
+          </div>
+          <p className="mt-3 flex items-center gap-2 text-xs text-muted">
+            <LiveDot tone="mint" />
+            {product.lastCheckedAt ? `Checked ${timeAgo(product.lastCheckedAt, now)}` : "Fresh from the store"}
+            {product.watcherCount > 0 ? (
+              <span className="lg:hidden">· {plural(product.watcherCount, "person", "people")} watching</span>
+            ) : null}
+          </p>
+
+          {product.status !== "active" ? (
+            <div className="mt-5 flex gap-3 rounded-2xl border-2 border-ink bg-hot-soft p-4 text-sm" role="status">
+              <TriangleAlert className="size-5 shrink-0" aria-hidden />
+              <p>
+                {product.status === "blocked"
+                  ? "This store is blocking our checks right now, so alerts may be a little late. We keep retrying."
+                  : product.status === "not_found"
+                    ? "The store says this listing is gone. You can still watch it in case it comes back."
+                    : "We had trouble reading this listing recently. We'll keep checking."}
+              </p>
+            </div>
+          ) : null}
+
+          <section className="mt-6 lg:mt-8" aria-labelledby="sizes-title">
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <h2 id="sizes-title" className="display text-[34px]">
+                  {allInStock ? "Sab in stock hai!" : "Which sizes?"}
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  {allInStock
+                    ? "Every size is available right now. Set a price target below to get a price-drop alert instead."
+                    : "Tap the sold-out sizes you need. We'll ping you when any of them is back."}
+                </p>
+              </div>
+            </div>
+
+            <SizeGrid
+              className={cn("mt-5", product.variants.length > 6 && "sm:grid-cols-4")}
+              variants={product.variants}
+              selected={selected}
+              onToggle={toggle}
+              inStockSelectable={priceBelowCurrent}
+            />
+
+            {inStock.length > 0 && !allInStock ? (
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-mint/50 bg-mint-soft/60 p-3.5 pl-4">
+                <p className="text-sm">
+                  <span className="font-bold text-mint-ink">Available now:</span>{" "}
+                  {inStock.map((v) => v.sizeLabel).join(", ")}
+                </p>
+                <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="outline" size="sm">
+                  Buy now <ArrowUpRight className="size-4" aria-hidden />
+                </AnchorButton>
+              </div>
+            ) : null}
+            {allInStock ? (
+              <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="volt" size="lg" className="mt-5 w-full">
+                <ShoppingBag className="size-5" aria-hidden /> Buy on {product.store.name}
+              </AnchorButton>
+            ) : null}
+          </section>
+
+          {/* price target */}
+          <section className="mt-6 rounded-2xl border-2 border-ink/15 bg-card p-4" aria-labelledby="price-title">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h3 id="price-title" className="font-bold">
+                  Only alert me under a price
+                </h3>
+                <p className="text-sm text-muted">Optional. Skip it and we alert on any restock.</p>
+              </div>
+              <Switch label="Set a price target" checked={priceOn} onChange={setPriceOn} />
+            </div>
+            <AnimatePresence initial={false}>
+              {priceOn ? (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  className="overflow-hidden"
+                >
+                  <div className="pt-4">
+                    <label htmlFor="price-target" className="sr-only">
+                      Maximum price in rupees
+                    </label>
+                    <div className="flex h-13 items-center rounded-xl border-2 border-ink bg-paper focus-within:bg-card">
+                      <IndianRupee className="ml-3 size-5 text-muted" aria-hidden />
+                      <input
+                        id="price-target"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        placeholder={currentPrice ? String(Math.round((currentPrice * 0.8) / 100)) : "1999"}
+                        value={priceRupees}
+                        onChange={(e) => setPriceRupees(e.target.value.replace(/[^\d]/g, "").slice(0, 7))}
+                        className="h-full min-w-0 flex-1 bg-transparent px-2 text-lg font-bold tabular-nums focus:outline-none"
+                        style={{ outline: "none" }}
+                      />
+                    </div>
+                    {currentPrice ? (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {[10, 20, 30].map((pct) => {
+                          const v = Math.round((currentPrice * (1 - pct / 100)) / 100);
+                          return (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => setPriceRupees(String(v))}
+                              className={cn(
+                                "rounded-full border-2 px-3 py-1.5 text-sm font-semibold transition",
+                                priceRupees === String(v) ? "border-ink bg-volt" : "border-ink/15 bg-card hover:border-ink",
+                              )}
+                            >
+                              −{pct}% · {formatPaise(v * 100)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                    <p className="mt-3 text-sm text-muted">
+                      {priceTargetPaise === null
+                        ? "We'll only ping you if the price is at or below this."
+                        : priceBelowCurrent
+                          ? "Below today's price — in-stock sizes can be watched for a price drop too."
+                          : "That's at or above today's price, so we'll alert on restock as usual."}
+                    </p>
+                  </div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+          </section>
+
+          {/* desktop CTA */}
+          <div className="mt-6 hidden lg:block">
+            <Button variant="volt" size="xl" className="w-full" onClick={onNotify} loading={submitting} disabled={effective.length === 0}>
+              <BellRing className="size-5" aria-hidden /> {ctaLabel}
+            </Button>
+            <p className="mt-3 text-center text-sm text-muted">
+              {user ? (
+                <>
+                  Alerts go to {channelsFor(user).slice(0, 2).join(" + ")}.{" "}
+                  <Link href="/dashboard/settings" className="underline underline-offset-4">
+                    Change
+                  </Link>
+                </>
+              ) : (
+                "Free. You'll log in with a WhatsApp code — takes 20 seconds."
+              )}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* mobile sticky CTA */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-ink bg-paper/95 px-4 pt-3 pb-safe backdrop-blur lg:hidden">
+        <Button variant="volt" size="lg" className="w-full" onClick={onNotify} loading={submitting} disabled={effective.length === 0}>
+          <BellRing className="size-5" aria-hidden /> {ctaLabel}
+        </Button>
+      </div>
+
+      <Sheet
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        title="Ek last step"
+        description="Log in with your WhatsApp number so we know where to send the alert."
+      >
+        <OtpLogin
+          onSuccess={async (u) => {
+            await onLoggedIn(u);
+            setLoginOpen(false);
+            toast(`Welcome${u.name ? `, ${u.name}` : ""}! 👋`);
+            await createWatches();
+          }}
+        />
+      </Sheet>
+    </div>
+  );
+}

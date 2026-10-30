@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   bigserial,
   boolean,
@@ -311,6 +312,46 @@ export const clicks = pgTable(
   (t) => [index("clicks_product_idx").on(t.productId, t.createdAt), index("clicks_created_idx").on(t.createdAt)],
 );
 
+/**
+ * Pre-launch waitlist. No login: a signed cookie identifies the visitor's own entry. Position is
+ * derived (join order minus WAITLIST_REFERRAL_BONUS per referral), never stored.
+ */
+export const waitlistEntries = pgTable(
+  "waitlist_entries",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    /** E.164 WhatsApp number. */
+    phone: text("phone").notNull().unique(),
+    name: text("name"),
+    email: text("email"),
+    referralCode: text("referral_code").notNull().unique(),
+    referredById: bigint("referred_by_id", { mode: "number" }).references((): AnyPgColumn => waitlistEntries.id, {
+      onDelete: "set null",
+    }),
+    /** Denormalised count of entries that joined with this entry's code. */
+    referralCount: integer("referral_count").notNull().default(0),
+    /** "referral", a utm_source, or "direct". */
+    source: text("source").notNull().default("direct"),
+    utm: jsonb("utm").$type<Record<string, string>>().notNull().default({}),
+    /** Product link they're waiting for (strongest intent signal) and its host. */
+    wantedUrl: text("wanted_url"),
+    wantedDomain: text("wanted_domain"),
+    /** WaitlistStoreId values. */
+    stores: jsonb("stores").$type<string[]>().notNull().default([]),
+    soldOutFrequency: text("sold_out_frequency"),
+    wouldPay: text("would_pay"),
+    /** Set when the founder lets them in (early access). */
+    invitedAt: ts("invited_at"),
+    userAgent: text("user_agent"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    index("waitlist_created_idx").on(t.createdAt),
+    index("waitlist_referred_by_idx").on(t.referredById),
+  ],
+);
+
 /** Backing data for the built-in demo store (/demo-store), used for demos and end-to-end tests. */
 export interface DemoSize {
   label: string;
@@ -395,3 +436,4 @@ export type Watch = typeof watches.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type PushSubscription = typeof pushSubscriptions.$inferSelect;
 export type DemoProduct = typeof demoProducts.$inferSelect;
+export type WaitlistEntry = typeof waitlistEntries.$inferSelect;

@@ -31,7 +31,8 @@ export function Header() {
   const logout = useLogout();
   const links = navLinks(Boolean(user), Boolean(user?.isAdmin));
   const loginHref = pathname && pathname !== "/" && pathname !== "/login" ? `/login?next=${encodeURIComponent(pathname)}` : "/login";
-  const initial = user?.name?.trim()[0]?.toUpperCase() ?? null;
+  // Whole code point, not [0]: a name starting with an emoji would yield half a surrogate pair.
+  const initial = Array.from(user?.name?.trim() ?? "")[0]?.toUpperCase() ?? null;
 
   return (
     <header className="sticky top-0 z-40 border-b-2 border-ink bg-paper/92 backdrop-blur-md supports-[backdrop-filter]:bg-paper/80">

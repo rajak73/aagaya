@@ -12,14 +12,17 @@
  *   GET    /api/stores                      -> { stores: StoreDTO[] }                     supported stores (landing)
  *   GET    /api/stats/public                -> PublicStatsDTO                             landing counters
  *   GET    /api/channels                    -> ChannelStatusDTO                           which channels are live vs dev outbox
- *   POST   /api/products/resolve            ResolveBody -> { product: ProductDTO }        paste-a-link; deduped + cached
+ *   POST   /api/products/resolve            ResolveBody -> { product: ProductDTO }        paste-a-link; deduped + cached;
+ *                                                                                         only catalog stores (KNOWN_STORES + demo)
  *   GET    /api/products/:id                -> ProductPageDTO                             public product page data
  *
  *   POST   /api/auth/otp/request            OtpRequestBody -> OtpRequestResponse
  *   POST   /api/auth/otp/verify             OtpVerifyBody -> { user: UserDTO }            sets the session cookie
  *   POST   /api/auth/logout                 -> { ok: true }
  *   GET    /api/me                          -> { user: UserDTO | null }                   never 401
- *   PATCH  /api/me                  [auth]  UpdateMeBody -> { user: UserDTO }
+ *   PATCH  /api/me                  [auth]  UpdateMeBody -> { user: UserDTO }            changing email clears verification
+ *   POST   /api/me/email/verify     [auth]  -> EmailVerifyResponse                       emails a confirmation link (rate-limited)
+ *   GET    /api/me/email/confirm?token=     302 -> /dashboard/settings?email=verified|invalid
  *
  *   GET    /api/watches             [auth]  -> { watches: WatchDTO[] }                    newest first, excludes cancelled
  *   POST   /api/watches             [auth]  CreateWatchesBody -> { watches: WatchDTO[] }  idempotent per (user, variant)
@@ -139,6 +142,8 @@ export interface UserDTO {
   phone: string | null;
   name: string | null;
   email: string | null;
+  /** Email alerts are only sent to a confirmed address. */
+  emailVerified: boolean;
   whatsappOptIn: boolean;
   emailOptIn: boolean;
   telegramLinked: boolean;
@@ -196,6 +201,12 @@ export interface ChannelStatusDTO {
   email: boolean;
   webpush: boolean;
   telegramBotUsername: string | null;
+}
+
+export interface EmailVerifyResponse {
+  ok: true;
+  /** Only outside production when email isn't configured: the link that would have been emailed. */
+  devVerifyUrl?: string;
 }
 
 export interface OtpRequestResponse {
@@ -262,6 +273,8 @@ export interface AdminStatsDTO {
     lastCheckedAt: string | null;
   }[];
   queues: { name: string; waiting: number; active: number; delayed: number; failed: number }[];
+  /** Links pasted from stores we don't support yet: demand signal for which store to add next. */
+  requestedStores: { domain: string; requests: number; lastRequestedAt: string }[];
 }
 
 // ---------------------------------------------------------------- request bodies
@@ -307,8 +320,8 @@ export const UpdateMeBody = z.object({
 export type UpdateMeBody = z.infer<typeof UpdateMeBody>;
 
 export const PushSubscribeBody = z.object({
-  endpoint: z.url(),
-  keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
+  endpoint: z.url().max(1000),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
 });
 export type PushSubscribeBody = z.infer<typeof PushSubscribeBody>;
 
@@ -323,10 +336,18 @@ export type MarkReadBody = z.infer<typeof MarkReadBody>;
 
 export const DemoUpdateBody = z
   .object({
+    /** Existing size labels only; unknown labels are rejected (sizes can't be added). */
     sizes: z
-      .array(z.object({ label: z.string().min(1), inStock: z.boolean(), qty: z.number().int().min(0).optional() }))
+      .array(
+        z.object({
+          label: z.string().trim().min(1).max(20),
+          inStock: z.boolean(),
+          qty: z.number().int().min(0).max(999).optional(),
+        }),
+      )
+      .max(20)
       .optional(),
-    pricePaise: z.number().int().positive().optional(),
+    pricePaise: z.number().int().positive().max(10_00_000_00).optional(),
   })
   .refine((b) => b.sizes !== undefined || b.pricePaise !== undefined, "nothing to update");
 export type DemoUpdateBody = z.infer<typeof DemoUpdateBody>;
@@ -340,7 +361,7 @@ export type ApiErrorCode =
   | "NOT_FOUND" // 404
   | "RATE_LIMITED" // 429
   | "INVALID_URL" // 400 no link found in the pasted text
-  | "UNSUPPORTED_STORE" // 422 link is from a store we don't support
+  | "UNSUPPORTED_STORE" // 422 link is from a store we don't support (yet); the domain is recorded as demand
   | "PRODUCT_NOT_FOUND" // 404 store says the listing doesn't exist
   | "STORE_BLOCKED" // 503 store is blocking us right now; try again later
   | "UPSTREAM_ERROR" // 502 store fetch failed / unparseable

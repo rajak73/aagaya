@@ -149,7 +149,8 @@ export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   /** E.164, e.g. +919876543210 */
   phone: text("phone").unique(),
-  email: text("email").unique(),
+  /** May be unconfirmed (see emailVerifiedAt); only confirmed addresses are unique, so nobody can squat one. */
+  email: text("email"),
   /** Set when the user clicks the emailed confirmation link; email alerts need it. Reset when the email changes. */
   emailVerifiedAt: ts("email_verified_at"),
   name: text("name"),
@@ -160,7 +161,9 @@ export const users = pgTable("users", {
   isAdmin: boolean("is_admin").notNull().default(false),
   createdAt: created(),
   lastLoginAt: ts("last_login_at"),
-});
+}, (t) => [
+  uniqueIndex("users_verified_email_uq").on(sql`lower(${t.email})`).where(sql`email_verified_at IS NOT NULL`),
+]);
 
 export const otpCodes = pgTable(
   "otp_codes",

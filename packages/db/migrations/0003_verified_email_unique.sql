@@ -1,0 +1,2 @@
+ALTER TABLE "users" DROP CONSTRAINT "users_email_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "users_verified_email_uq" ON "users" USING btree (lower("email")) WHERE email_verified_at IS NOT NULL;

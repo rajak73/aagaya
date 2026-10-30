@@ -18,6 +18,16 @@ const EnvSchema = z.object({
     .transform((s) => s.split(",").map((x) => x.trim()).filter(Boolean)),
   /** Optional HTTP(S) proxy for store fetches (rotating residential proxy in production). */
   FETCH_PROXY_URL: optional(),
+  /**
+   * Request header holding the real client IP, set by your edge (e.g. "cf-connecting-ip" behind
+   * Cloudflare). Unset: the right-most X-Forwarded-For entry (one trusted reverse proxy).
+   */
+  CLIENT_IP_HEADER: optional(),
+  /**
+   * Dev conveniences (OTP code echoed in the API, /dev/outbox). Never on in production; otherwise on
+   * only for a localhost APP_URL unless forced with DEV_TOOLS=1.
+   */
+  DEV_TOOLS: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["0", "1"]).optional()),
 
   WHATSAPP_TOKEN: optional(),
   WHATSAPP_PHONE_NUMBER_ID: optional(),

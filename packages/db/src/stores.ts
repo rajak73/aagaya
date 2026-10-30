@@ -12,10 +12,13 @@ export interface StoreInput {
   accentColor?: string | null;
 }
 
-/** Get a store by slug, creating it if missing (unknown Shopify shops are added on first use). */
+/**
+ * Get a store by slug, creating it if missing. Throws if the slug already belongs to a different
+ * domain: products must never be filed under (and fetched from) a look-alike store.
+ */
 export async function ensureStore(db: DbOrTx, input: StoreInput): Promise<Store> {
   const [existing] = await db.select().from(stores).where(eq(stores.slug, input.slug));
-  if (existing) return existing;
+  if (existing) return assertSameDomain(existing, input);
   const [created] = await db
     .insert(stores)
     .values({
@@ -32,5 +35,12 @@ export async function ensureStore(db: DbOrTx, input: StoreInput): Promise<Store>
   // Lost a race with a concurrent insert.
   const [row] = await db.select().from(stores).where(eq(stores.slug, input.slug));
   if (!row) throw new Error(`could not ensure store ${input.slug}`);
-  return row;
+  return assertSameDomain(row, input);
+}
+
+function assertSameDomain(store: Store, input: StoreInput): Store {
+  if (store.domain !== input.domain) {
+    throw new Error(`store slug ${input.slug} belongs to ${store.domain}, not ${input.domain}`);
+  }
+  return store;
 }

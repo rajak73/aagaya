@@ -1,5 +1,6 @@
 // Every DB row -> API DTO conversion lives here, so the wire format is defined in one place.
-import { notificationRedirectPath, productRedirectPath } from "@aagaya/shared";
+import { getEnv, productRedirectPath } from "@aagaya/shared";
+import { signedNotificationPath } from "@aagaya/shared/signing";
 import type { DemoProduct, Notification, Product, StockEvent, Store, User, Variant, Watch } from "@aagaya/db";
 import type {
   DemoProductDTO,
@@ -133,7 +134,7 @@ export function toNotificationDTO(n: Notification): NotificationDTO {
     title: n.title,
     body: n.body,
     // The worker stores the tracking link; fall back to it for rows written without one.
-    url: n.url ?? (n.productId !== null ? notificationRedirectPath(n.id) : null),
+    url: n.url ?? (n.productId !== null ? signedNotificationPath(n.id, getEnv().SESSION_SECRET) : null),
     imageUrl: n.imageUrl,
     productId: n.productId,
     createdAt: n.createdAt.toISOString(),

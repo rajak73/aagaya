@@ -7,8 +7,12 @@ export function buildOutboundUrl(productUrl: string, affiliateTemplate: string |
   return affiliateTemplate.replace("{url}", encodeURIComponent(productUrl));
 }
 
-/** Tracking redirect for a notification; the web app logs the click then forwards to the store. */
-export const notificationRedirectPath = (notificationId: number) => `/r/n/${notificationId}`;
+/**
+ * Tracking redirect for a notification; the web app logs the click then forwards to the store.
+ * `sig` comes from notificationLinkSig in "@aagaya/shared/signing". It is a path suffix rather than a
+ * query param because WhatsApp URL buttons only accept one dynamic suffix ("<id>.<sig>").
+ */
+export const notificationRedirectPath = (notificationId: number, sig: string) => `/r/n/${notificationId}.${sig}`;
 /** Tracking redirect for a product link shown in the dashboard / product page. */
 export const productRedirectPath = (productId: number, source: "dashboard" | "product_page" | "landing") =>
   `/r/p/${productId}?s=${source}`;

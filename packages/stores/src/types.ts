@@ -79,7 +79,8 @@ export type StoreFetchErrorKind =
   | "blocked" // bot protection, captcha, 403
   | "rate_limited" // 429
   | "network" // DNS, timeout, connection reset, 5xx
-  | "parse"; // got a page but couldn't understand it (store changed its markup)
+  | "parse" // got a page but couldn't understand it (store changed its markup)
+  | "unsupported"; // reachable, but not something we can track (not a Shopify store, non-INR shop)
 
 export class StoreFetchError extends Error {
   readonly kind: StoreFetchErrorKind;
@@ -91,7 +92,7 @@ export class StoreFetchError extends Error {
     this.name = "StoreFetchError";
     this.kind = kind;
     this.httpStatus = opts.httpStatus;
-    this.retryable = kind !== "not_found";
+    this.retryable = kind !== "not_found" && kind !== "unsupported";
   }
 }
 

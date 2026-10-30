@@ -157,7 +157,7 @@ describe("Shopify fetch", () => {
 
   it("explains when the site isn't Shopify", async () => {
     vi.stubGlobal("fetch", async () => new Response("<!DOCTYPE html><html><head><title>Shop</title></head></html>", { status: 200 }));
-    await expect(fetchShopifyProduct(fromDb)).rejects.toMatchObject({ kind: "parse", message: expect.stringContaining("not a Shopify store") });
+    await expect(fetchShopifyProduct(fromDb)).rejects.toMatchObject({ kind: "unsupported", message: expect.stringContaining("not a Shopify store") });
   });
 
   it("reports a password-protected (drop-locked) shop as blocked", async () => {
@@ -219,7 +219,7 @@ describe("Shopify fetch", () => {
       vi.stubGlobal("fetch", async (url: string) =>
         url.endsWith("/meta.json") ? new Response('{"currency":"USD"}') : new Response(productJs),
       );
-      await expect(fetchShopifyProduct(unknown("us-shop.com"))).rejects.toMatchObject({ kind: "parse", message: expect.stringContaining("USD") });
+      await expect(fetchShopifyProduct(unknown("us-shop.com"))).rejects.toMatchObject({ kind: "unsupported", message: expect.stringContaining("USD") });
     });
   });
 });

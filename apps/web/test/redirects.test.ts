@@ -1,3 +1,4 @@
+import { signedNotificationPath } from "@aagaya/shared/signing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { clicks, eq, notifications, products, stores } from "@aagaya/db";
 import { GET as notificationRedirect } from "@/app/r/n/[id]/route";
@@ -73,6 +74,8 @@ describe("/r/p/:id", () => {
   });
 });
 
+const SECRET = process.env.SESSION_SECRET!;
+
 describe("/r/n/:id", () => {
   it("logs the click and marks the recipient's in-app notifications for that event read", async () => {
     const alice = await makeUser("+919800000001");
@@ -85,7 +88,8 @@ describe("/r/n/:id", () => {
     const bobInapp = await makeNotification({ ...base, userId: bob.id, channel: "inapp" });
 
     // tapped in WhatsApp, not logged in
-    const res = await notificationRedirect(request(`/r/n/${whatsapp.id}`, { headers: BROWSER }), idCtx(whatsapp.id));
+    const segment = signedNotificationPath(whatsapp.id, SECRET).split("/").pop()!;
+    const res = await notificationRedirect(request(`/r/n/${segment}`, { headers: BROWSER }), idCtx(segment));
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toMatch(/^https:\/\/aff\.example\/go\?u=/);
 
@@ -95,6 +99,24 @@ describe("/r/n/:id", () => {
       (await db().select({ r: notifications.readAt }).from(notifications).where(eq(notifications.id, id)))[0]!.r;
     expect(await readAt(aliceInapp.id)).not.toBeNull();
     expect(await readAt(bobInapp.id)).toBeNull();
+  });
+
+  it("unsigned or forged links still redirect but record nothing", async () => {
+    const alice = await makeUser("+919800000001");
+    const { product, variants } = fixture;
+    const event = await makeEvent(product.id, variants["UK 9"]!.id);
+    const base = { productId: product.id, eventId: event.id, userId: alice.id };
+    const whatsapp = await makeNotification({ ...base, channel: "whatsapp" });
+    const inapp = await makeNotification({ ...base, channel: "inapp" });
+
+    for (const segment of [`${whatsapp.id}`, `${whatsapp.id}.AAAAAAAAAAAAAAAA`, `${whatsapp.id}.`]) {
+      const res = await notificationRedirect(request(`/r/n/${segment}`, { headers: BROWSER }), idCtx(segment));
+      expect(res.status).toBe(302);
+      if (!segment.endsWith(".")) expect(res.headers.get("location")).toMatch(/^https:\/\/aff\.example\/go\?u=/);
+    }
+    expect(await db().select().from(clicks)).toHaveLength(0);
+    const [row] = await db().select({ r: notifications.readAt }).from(notifications).where(eq(notifications.id, inapp.id));
+    expect(row!.r).toBeNull();
   });
 
   it("unknown notification -> home", async () => {

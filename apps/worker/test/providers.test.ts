@@ -89,6 +89,13 @@ describe("WhatsApp Cloud API", () => {
     expect(button).toEqual({ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: "42" }] });
   });
 
+  it("passes the signed link suffix to the URL button", async () => {
+    const m = mockFetch({ status: 200, body: { messages: [{ id: "wamid.SIG" }] } });
+    await provider(m.fn).send(alert({ url: "https://aagaya.in/r/n/42.AbC_d-12xyz9876" }));
+    const button = m.calls[0]!.body.template.components[1];
+    expect(button.parameters).toEqual([{ type: "text", text: "42.AbC_d-12xyz9876" }]);
+  });
+
   it.each([
     ["template missing (#132001)", graphError(400, 132001), { permanent: true }],
     ["invalid parameter (#100)", graphError(400, 100), { permanent: true }],

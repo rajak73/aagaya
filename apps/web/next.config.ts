@@ -8,7 +8,7 @@ loadEnv({ path: path.join(monorepoRoot, ".env"), quiet: true });
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@aagaya/db", "@aagaya/shared", "@aagaya/stores"],
-  serverExternalPackages: ["bullmq", "ioredis", "postgres"],
+  serverExternalPackages: ["bullmq", "ioredis", "postgres", "undici"],
   outputFileTracingRoot: monorepoRoot,
   env: {
     NEXT_PUBLIC_VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY ?? "",

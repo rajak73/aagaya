@@ -44,6 +44,7 @@ const ERROR_FOR_KIND: Record<StoreFetchErrorKind, ApiErrorCode> = {
   rate_limited: "STORE_BLOCKED",
   network: "UPSTREAM_ERROR",
   parse: "UPSTREAM_ERROR",
+  unsupported: "UNSUPPORTED_STORE",
 };
 
 const FALLBACK_CODES = new Set<ApiErrorCode>(["PRODUCT_NOT_FOUND", "STORE_BLOCKED", "UPSTREAM_ERROR"]);

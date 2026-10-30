@@ -101,12 +101,13 @@ export interface ProductSummaryDTO {
   mrpPaise: number | null;
   status: ProductStatus;
   store: StoreDTO;
+  /** When we last checked the store for this listing. */
+  lastCheckedAt: string | null;
 }
 
 export interface ProductDTO extends ProductSummaryDTO {
   /** Active watches across all sizes. */
   watcherCount: number;
-  lastCheckedAt: string | null;
   /** Sorted in store order (smallest size first). */
   variants: VariantDTO[];
 }

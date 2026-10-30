@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { ProductSnapshot, StoreFetchErrorKind, VariantSnapshot } from "@aagaya/stores";
 import {
   NOT_FOUND_GIVE_UP_AFTER,
@@ -36,7 +36,7 @@ interface PendingEvent {
 /**
  * Write a fetched snapshot and turn the differences into stock_events.
  *
- * Concurrency: the upsert takes a row lock on the listing that is held until commit, so two
+ * Concurrency: the listing row is locked (SELECT … FOR UPDATE, or the insert) until commit, so two
  * concurrent calls for the same listing (e.g. a user resolving a link while the worker checks
  * it) run one after the other, and the second diffs against the first's committed state.
  * Each transition is therefore recorded exactly once.
@@ -51,31 +51,43 @@ export async function applySnapshot(
   const listingPrice = snap.pricePaise ?? minPrice(snap.variants);
 
   return db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(products)
-      .values({
-        storeId: input.storeId,
-        externalId: snap.externalId,
-        url: snap.canonicalUrl,
-        title: snap.title,
-        brand: snap.brand ?? null,
-        imageUrl: snap.imageUrl ?? null,
-        colorLabel: snap.colorLabel ?? null,
-        currency: snap.currency,
-        pricePaise: listingPrice,
-        mrpPaise: snap.mrpPaise ?? null,
-      })
-      .onConflictDoUpdate({
-        target: [products.storeId, products.externalId],
-        set: { updatedAt: sql`now()` },
-      })
-      .returning({
-        id: products.id,
-        created: sql<boolean>`(xmax = 0)`,
-        lastSuccessAt: products.lastSuccessAt,
-        watcherCount: products.watcherCount,
-      });
-    if (!row) throw new Error("product upsert returned no row");
+    // Lock the existing listing row; insert only when it's new. (An upsert here would consume a
+    // products.id sequence value on every check, and ids appear in public /p/:id URLs.)
+    const lockExisting = () =>
+      tx
+        .select({ id: products.id, lastSuccessAt: products.lastSuccessAt, watcherCount: products.watcherCount })
+        .from(products)
+        .where(and(eq(products.storeId, input.storeId), eq(products.externalId, snap.externalId)))
+        .for("update");
+    let [found] = await lockExisting();
+    let created = false;
+    if (!found) {
+      const [inserted] = await tx
+        .insert(products)
+        .values({
+          storeId: input.storeId,
+          externalId: snap.externalId,
+          url: snap.canonicalUrl,
+          title: snap.title,
+          brand: snap.brand ?? null,
+          imageUrl: snap.imageUrl ?? null,
+          colorLabel: snap.colorLabel ?? null,
+          currency: snap.currency,
+          pricePaise: listingPrice,
+          mrpPaise: snap.mrpPaise ?? null,
+        })
+        .onConflictDoNothing({ target: [products.storeId, products.externalId] })
+        .returning({ id: products.id, lastSuccessAt: products.lastSuccessAt, watcherCount: products.watcherCount });
+      if (inserted) {
+        found = inserted;
+        created = true;
+      } else {
+        // A concurrent call inserted it first; wait for its lock and diff against its result.
+        [found] = await lockExisting();
+      }
+    }
+    if (!found) throw new Error("product row missing after insert");
+    const row = { ...found, created };
 
     if (!row.created && row.lastSuccessAt && row.lastSuccessAt > snap.fetchedAt) {
       return { productId: row.id, created: false, stale: true, events: [], watcherCount: row.watcherCount };

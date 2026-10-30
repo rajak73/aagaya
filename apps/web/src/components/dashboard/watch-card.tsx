@@ -2,20 +2,15 @@
 
 import Link from "next/link";
 import { motion } from "motion/react";
-import useSWR from "swr";
 import { ArrowUpRight, Pause, Play, RotateCcw, Trash, TrendingDown } from "lucide-react";
 import { formatPaise } from "@aagaya/shared";
-import { keys } from "@/lib/api";
-import type { ProductPageDTO, WatchDTO } from "@/lib/contracts";
+import type { WatchDTO } from "@/lib/contracts";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
 import { LiveDot, Sticker } from "@/components/ui/bits";
 import { AnchorButton, Button } from "@/components/ui/button";
 
-/** Last-checked time isn't on WatchDTO, so active cards read it from the product page (deduped by SWR). */
-function LastChecked({ productId, now }: { productId: number; now: number }) {
-  const { data } = useSWR<ProductPageDTO>(keys.product(productId), { refreshInterval: 60_000, revalidateOnFocus: false });
-  const at = data?.product.lastCheckedAt;
+function LastChecked({ at, now }: { at: string | null; now: number }) {
   if (!at) return null;
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -104,7 +99,7 @@ export function WatchCard({
             {inStockNow ? (
               <span className="font-semibold text-mint-ink">In stock right now — alert on its way</span>
             ) : (
-              <LastChecked productId={product.id} now={now} />
+              <LastChecked at={product.lastCheckedAt} now={now} />
             )}
             <span>Since {formatDate(w.createdAt)}</span>
             {variant.restockCount > 0 ? <span>Restocked {variant.restockCount}× before</span> : null}

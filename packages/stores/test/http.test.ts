@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { connect, type AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
-import { classifyResponse, detectBotWall, httpGet } from "../src/http";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_JSON_BYTES, MAX_REDIRECTS, classifyResponse, detectBotWall, httpGet } from "../src/http";
 import { StoreFetchError } from "../src/types";
 import { fixture, startServer, type TestServer } from "./helpers";
 
@@ -92,9 +92,61 @@ describe("httpGet against a local server", () => {
         res.end();
       } else res.end("moved here");
     });
-    const res = await httpGet(`${server.url}/old`);
+    // Plain-http hops are only allowed when asked for (the demo store); see "redirect hardening".
+    const res = await httpGet(`${server.url}/old`, {}, { allowHttp: true });
     expect(res.url).toBe(`${server.url}/new`);
     expect(res.body).toBe("moved here");
+  });
+
+  it("refuses a plain-http hop unless allowed, without requesting it", async () => {
+    server = await startServer((req, res) => {
+      if (req.url === "/old") {
+        res.writeHead(302, { location: "/new" });
+        res.end();
+      } else res.end("should not be fetched");
+    });
+    await expect(httpGet(`${server.url}/old`)).rejects.toMatchObject({ kind: "blocked", message: expect.stringContaining("non-https") });
+    expect(server.requests.map((r) => r.url)).toEqual(["/old"]);
+  });
+
+  it("refuses a redirect to another host even when http is allowed", async () => {
+    server = await startServer((_req, res) => {
+      res.writeHead(301, { location: "http://169.254.169.254/latest/meta-data/" });
+      res.end();
+    });
+    await expect(httpGet(server.url, {}, { allowHttp: true })).rejects.toMatchObject({
+      kind: "blocked",
+      message: expect.stringContaining("refused redirect off 127.0.0.1"),
+    });
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("checks the status before reading the body: an endless error page is not downloaded", async () => {
+    let written = 0;
+    server = await startServer((_req, res) => {
+      res.writeHead(404, { "content-type": "text/html" });
+      const chunk = "<p>not here</p>".repeat(4096); // ~60 KB
+      const timer = setInterval(() => {
+        written += chunk.length;
+        if (!res.write(chunk)) return;
+      }, 1);
+      res.on("close", () => clearInterval(timer));
+    });
+    await expect(httpGet(server.url, { timeoutMs: 5_000 })).rejects.toMatchObject({ kind: "not_found", httpStatus: 404 });
+    expect(written).toBeLessThan(8 * 1024 * 1024);
+  });
+
+  it("caps usable bodies at maxBytes (2 MB for JSON APIs)", async () => {
+    server = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ variants: [], pad: "x".repeat(MAX_JSON_BYTES) }));
+    });
+    await expect(httpGet(server.url, {}, { maxBytes: MAX_JSON_BYTES })).rejects.toMatchObject({
+      kind: "parse",
+      message: expect.stringContaining(`exceeds ${MAX_JSON_BYTES} bytes`),
+    });
+    // The same body is fine under the default (HTML) cap.
+    await expect(httpGet(server.url)).resolves.toMatchObject({ status: 200 });
   });
 
   it("maps 404 to not_found and 429 to rate_limited", async () => {
@@ -172,6 +224,85 @@ describe("httpGet against a local server", () => {
     server = await startServer((_req, res) => res.end("direct"));
     await expect(httpGet(server.url, { proxyUrl: "http://127.0.0.1:9", timeoutMs: 2_000 })).rejects.toMatchObject({ kind: "network" });
   }, 20_000);
+});
+
+describe("redirect hardening", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const redirect = (location: string, status = 301) => new Response(null, { status, headers: { location } });
+
+  function mockFetch(routes: Record<string, () => Response>) {
+    const fn = vi.fn(async (url: string, _init?: RequestInit) => {
+      const route = routes[url];
+      if (!route) throw new Error(`unexpected request to ${url}`);
+      return route();
+    });
+    vi.stubGlobal("fetch", fn);
+    return fn;
+  }
+
+  it("follows https hops within the store's domain and its subdomains, never letting fetch follow", async () => {
+    const fetchMock = mockFetch({
+      "https://store.example/products/a.js": () => redirect("https://www.store.example/products/a.js"),
+      "https://www.store.example/products/a.js": () => redirect("/products/b.js", 302),
+      "https://www.store.example/products/b.js": () => redirect("https://cdn.shop.store.example/b.js", 307),
+      "https://cdn.shop.store.example/b.js": () => new Response('{"ok":true}'),
+    });
+    const res = await httpGet("https://store.example/products/a.js", {}, { allowedDomain: "store.example" });
+    expect(res).toMatchObject({ status: 200, url: "https://cdn.shop.store.example/b.js", body: '{"ok":true}' });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    for (const call of fetchMock.mock.calls) expect(call[1]).toMatchObject({ redirect: "manual" });
+  });
+
+  it.each([
+    ["another domain", "https://evil.example/steal", "off store.example"],
+    ["a look-alike domain", "https://store.example.evil.example/x", "off store.example"],
+    ["an http downgrade", "http://www.store.example/x", "non-https"],
+    ["a non-standard port", "https://www.store.example:6379/x", "non-standard port"],
+    ["embedded credentials", "https://user:pw@www.store.example/x", "credentials"],
+    ["a non-web scheme", "file:///etc/passwd", "non-https"],
+  ])("refuses a redirect to %s", async (_name, location, why) => {
+    const fetchMock = mockFetch({ "https://www.store.example/products/a": () => redirect(location) });
+    await expect(httpGet("https://www.store.example/products/a", {}, { allowedDomain: "store.example" })).rejects.toMatchObject({
+      kind: "blocked",
+      message: expect.stringContaining(why),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it(`gives up after ${MAX_REDIRECTS} hops`, async () => {
+    let n = 0;
+    const fetchMock = vi.fn(async () => redirect(`https://store.example/hop/${++n}`, 302));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(httpGet("https://store.example/start")).rejects.toMatchObject({
+      kind: "blocked",
+      message: expect.stringContaining(`more than ${MAX_REDIRECTS} redirects`),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(MAX_REDIRECTS + 1);
+  });
+
+  it("defaults the allowed domain to the requested host without www.", async () => {
+    mockFetch({
+      "https://www.myntra.com/123": () => redirect("https://m.myntra.com/123"),
+      "https://m.myntra.com/123": () => new Response("ok"),
+    });
+    await expect(httpGet("https://www.myntra.com/123")).resolves.toMatchObject({ body: "ok" });
+    mockFetch({ "https://www.myntra.com/456": () => redirect("https://myntra.example/456") });
+    await expect(httpGet("https://www.myntra.com/456")).rejects.toMatchObject({ kind: "blocked" });
+  });
+
+  it("runs the per-hop host check (DNS guard for user-supplied shops)", async () => {
+    mockFetch({ "https://shop.example/a": () => redirect("https://internal.shop.example/a") });
+    const checkRedirectHost = vi.fn(async (host: string) => {
+      throw new StoreFetchError("not_found", `${host} resolves to a non-public address`);
+    });
+    await expect(httpGet("https://shop.example/a", {}, { checkRedirectHost })).rejects.toMatchObject({ kind: "not_found" });
+    expect(checkRedirectHost).toHaveBeenCalledWith("internal.shop.example");
+  });
+
+  it("redirect: manual returns the 3xx untouched (short-link expansion)", async () => {
+    mockFetch({ "https://bit.ly/x": () => redirect("https://anywhere.example/") });
+    await expect(httpGet("https://bit.ly/x", {}, { redirect: "manual", skipBody: true })).resolves.toMatchObject({ status: 301 });
+  });
 });
 
 /** Minimal HTTP CONNECT proxy (how undici's ProxyAgent and residential proxies tunnel). */

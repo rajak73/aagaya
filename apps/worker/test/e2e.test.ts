@@ -153,3 +153,56 @@ describe("restock end to end (scheduler → check → fanout → send)", () => {
     }
   });
 });
+
+describe("production channel hygiene end to end", () => {
+  it("only configured channels get rows, nothing goes to the dev outbox, and no recipient details are logged", async () => {
+    const prefix = uniquePrefix("e2e-prod");
+    const fake = new FakeStore();
+    const store = await createStore(h.db, "myntra", { name: "Myntra" });
+    const l = await createListing(h.db, store, fake, "masala", [{ label: "UK 9", inStock: false }]);
+    const userId = await createUser(h.db, {
+      phone: "+919812345678",
+      email: "riya@x.test",
+      emailOptIn: true,
+      telegramChatId: "9001",
+      pushEndpoints: 1,
+    });
+    await addWatches(h.db, [{ userId, productId: l.productId, variantId: l.sizeIds["UK 9"]! }]);
+
+    const pushes: string[] = [];
+    const webpush = new WebPushProvider(h.db, { publicKey: "pub", privateKey: "priv", subject: "mailto:t@x.test" }, "https://aagaya.in", async (sub) => {
+      pushes.push(sub.endpoint);
+    });
+    const log = memoryLogger();
+    const app = await startWorker({
+      db: h.db,
+      redis,
+      prefix,
+      config: testConfig({ production: true, appUrl: "https://aagaya.in" }),
+      fetchProduct: fake.fetch,
+      log,
+      providers: { webpush }, // the only "configured" channel
+      features: { telegramBot: false, maintenance: false, summary: false },
+      schedulerIntervalMs: 100,
+    });
+    try {
+      fake.setSize("masala", "UK 9", { inStock: true });
+      await makeDue(h.db);
+      await waitFor(async () => (await h.db.select().from(notifications)).some((r) => r.channel === "webpush" && r.status === "sent"), 15_000, "web push sent");
+      await new Promise((r) => setTimeout(r, 300));
+      const rows = await h.db.select().from(notifications);
+      expect(rows.map((r) => [r.channel, r.status, r.provider]).sort()).toEqual([
+        ["inapp", "sent", "inapp"],
+        ["webpush", "sent", "webpush"],
+      ]);
+      expect(pushes).toHaveLength(1);
+      const logged = log.lines.join("\n");
+      expect(logged).not.toContain("[dev outbox]");
+      expect(logged).not.toMatch(/9812345678|riya@x\.test|9001/);
+    } finally {
+      await app.close();
+      await clearPrefix(redis, prefix);
+    }
+  });
+});
+

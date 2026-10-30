@@ -25,9 +25,19 @@ export interface TelegramMessage {
   text?: string;
 }
 
+/** A tap on an inline keyboard button with callback_data. */
+export interface TelegramCallbackQuery {
+  id: string;
+  from: TelegramUser;
+  /** The message with the button; absent if it is too old. */
+  message?: TelegramMessage;
+  data?: string;
+}
+
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
+  callback_query?: TelegramCallbackQuery;
 }
 
 /** Thin Bot API client. The token is part of the URL, so it never goes into error messages. */

@@ -6,6 +6,7 @@ import {
   ne,
   notifications,
   otpCodes,
+  reconcileWatcherCounts,
   sessions,
   stockEvents,
   telegramLinkTokens,
@@ -17,6 +18,12 @@ import { isSendChannel, type Queues } from "../queues";
 
 const CHUNK = 5_000;
 const ago = (ms: number) => new Date(Date.now() - ms);
+
+/**
+ * How far back the sweep re-adds fanouts: well past a fanout job's whole retry span (~11 min with
+ * JOB_OPTIONS.fanout), so a job that exhausted its attempts (and was removed) gets a second run.
+ */
+export const FANOUT_SWEEP_WINDOW_MS = 30 * 60_000;
 
 /** Delete in chunks so a large backlog never holds long locks. Returns rows deleted. */
 async function deleteInChunks(run: () => Promise<number>): Promise<number> {
@@ -61,9 +68,12 @@ export async function runHousekeeping(db: Database, log: Logger) {
 }
 
 /**
- * Every minute: re-enqueue work whose enqueue may have been lost (Redis blip right after a DB commit).
- * Job ids make this a no-op for anything still known to BullMQ (fanout jobs are kept 24h after
- * completion), and fanout/send are idempotent anyway, so this only ever fills gaps.
+ * Every minute: re-enqueue work whose enqueue may have been lost (Redis blip right after a DB commit)
+ * or whose job used up its attempts (e.g. the database was down throughout): failed fanout/send jobs
+ * are removed, so their ids are free again. Job ids make this a no-op for anything still known to
+ * BullMQ (fanout jobs are kept 24h after completion), and fanout/send are idempotent anyway, so this
+ * only ever fills gaps. A send whose last attempt reached the provider has marked its row failed,
+ * so only rows the worker never got to finish are retried.
  */
 export async function runRecoverySweep(db: Database, queues: Queues, log: Logger) {
   const events = await db
@@ -72,7 +82,7 @@ export async function runRecoverySweep(db: Database, queues: Queues, log: Logger
     .where(
       and(
         inArray(stockEvents.type, [...ALERTING_EVENT_TYPES]),
-        gt(stockEvents.createdAt, ago(15 * 60_000)),
+        gt(stockEvents.createdAt, ago(FANOUT_SWEEP_WINDOW_MS)),
         lt(stockEvents.createdAt, ago(30_000)),
       ),
     )
@@ -96,4 +106,15 @@ export async function runRecoverySweep(db: Database, queues: Queues, log: Logger
 
   if (events.length || sends.length) log.debug("recovery sweep", { fanouts: events.length, sends: sends.length });
   return { fanouts: events.length, sends: sends.length };
+}
+
+/**
+ * Every few minutes: fix listings whose watcher_count drifted from their active watches (a writer
+ * that forgot refreshWatcherCount). A drifted count means a listing is polled when nobody watches
+ * it, or not polled when somebody does, so every fix is logged.
+ */
+export async function runReconcile(db: Database, log: Logger) {
+  const fixed = await reconcileWatcherCounts(db);
+  if (fixed.length) log.warn(`reconciled watcher_count on ${fixed.length} listing(s)`, { productIds: fixed.slice(0, 50) });
+  return { fixed };
 }

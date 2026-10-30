@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ajio, extractProductDetails, parseAjioUrl, toSnapshot } from "../src/adapters/ajio";
+import { ajio, extractProductDetails, listingCode, parseAjioUrl, toSnapshot } from "../src/adapters/ajio";
+import { fetchProduct } from "../src/registry";
 import { StoreFetchError } from "../src/types";
 import { fixture } from "./helpers";
 
@@ -46,9 +47,32 @@ describe("AJIO product page (__PRELOADED_STATE__)", () => {
     expect(snap).toMatchObject({ pricePaise: 2_999_00, mrpPaise: 2_999_00 });
   });
 
-  it("uses the requested code even if the page reports a different one (size-level links)", () => {
+  it("a size-level link converges on its colour-level listing (externalId and canonicalUrl)", () => {
     const details = extractProductDetails(fixture("ajio/pdp-700189364_black.html"));
-    expect(toSnapshot(details, parsed("700189364003"), at).externalId).toBe("700189364003");
+    const viaSize = toSnapshot(details, parsed("700189364003"), at);
+    const viaColour = toSnapshot(details, parsed("700189364_black"), at);
+    expect(viaSize).toMatchObject({ externalId: "700189364_black", canonicalUrl: "https://www.ajio.com/p/700189364_black" });
+    expect(viaSize).toEqual(viaColour);
+    // Sub-store hosts are kept.
+    const luxe = parseAjioUrl(new URL("https://luxe.ajio.com/x/p/700189364001"))!;
+    expect(toSnapshot(details, luxe, at)).toMatchObject({ externalId: "700189364_black", canonicalUrl: "https://luxe.ajio.com/p/700189364_black" });
+  });
+
+  it("only converges when the page is clearly the same product", () => {
+    const details = extractProductDetails(fixture("ajio/pdp-700189364_black.html"));
+    expect(listingCode(details, "700189364_black")).toBe("700189364_black");
+    expect(listingCode(details, "700189364005")).toBe("700189364_black"); // one of its sizes
+    expect(listingCode(details, "700189364")).toBe("700189364_black"); // the base product code
+    expect(listingCode(details, "469581234003")).toBe("469581234003"); // some other product's size
+    expect(listingCode(details, "700189364_white")).toBe("700189364_white"); // another colour: not ours to rename
+    expect(listingCode({ ...details, code: "weird code" }, "700189364003")).toBe("700189364003");
+  });
+
+  it("lower-cases product codes so links differing only in case converge", () => {
+    expect(parseAjioUrl(new URL("https://www.ajio.com/puma-x/p/700189364_BLACK"))).toMatchObject({
+      externalId: "700189364_black",
+      canonicalUrl: "https://www.ajio.com/p/700189364_black",
+    });
   });
 
   it("fails with parse when the state is missing or has no product", () => {
@@ -80,6 +104,25 @@ describe("AJIO fetch", () => {
   it("reports Akamai's Access Denied page as blocked", async () => {
     vi.stubGlobal("fetch", async () => new Response(fixture("ajio/access-denied.html"), { status: 403, headers: { "content-type": "text/html" } }));
     await expect(ajio.fetchProduct(parsed("700189364_black"))).rejects.toMatchObject({ kind: "blocked", httpStatus: 403, retryable: true });
+  });
+
+  it("fetches a size-level link and returns the colour-level listing", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(fixture("ajio/pdp-700189364_black.html"), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const snap = await fetchProduct(parsed("700189364003"));
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://www.ajio.com/p/700189364003");
+    expect(snap).toMatchObject({ externalId: "700189364_black", canonicalUrl: "https://www.ajio.com/p/700189364_black" });
+  });
+
+  it("follows AJIO's own redirects but refuses to leave ajio.com", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url === "https://www.ajio.com/p/700189364_black"
+        ? new Response(null, { status: 301, headers: { location: "https://www.ajio.com/puma-lithen/p/700189364_black" } })
+        : new Response(fixture("ajio/pdp-700189364_black.html")),
+    );
+    await expect(ajio.fetchProduct(parsed("700189364_black"))).resolves.toMatchObject({ externalId: "700189364_black" });
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 302, headers: { location: "https://errors.edgesuite.net/18.abc" } }));
+    await expect(ajio.fetchProduct(parsed("700189364_black"))).rejects.toMatchObject({ kind: "blocked" });
   });
 
   it("requests the canonical product page", async () => {

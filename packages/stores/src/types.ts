@@ -49,7 +49,14 @@ export interface VariantSnapshot {
 }
 
 export interface ProductSnapshot {
+  /**
+   * The listing's id as the store reports it. Usually `parsed.externalId`, but it can differ when
+   * the requested URL was an alias of a listing: an AJIO size-level link (/p/700189364003) yields
+   * the colour-level listing (700189364_black). Key new listings by this id (so all links to one
+   * listing converge); when re-checking a stored listing, keep the stored id.
+   */
   externalId: string;
+  /** Clean URL of the listing (on the store's domain); for an alias, the listing's own URL. */
   canonicalUrl: string;
   title: string;
   brand?: string | null;

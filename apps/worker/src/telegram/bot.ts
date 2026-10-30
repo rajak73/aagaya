@@ -5,7 +5,7 @@ import type { Redis } from "ioredis";
 import { RedisLock } from "../lock";
 import { isPublicUrl } from "../messages";
 import { TelegramApiError, type TelegramApi, type TelegramUpdate } from "./api";
-import { handleMessage, type BotReply } from "./commands";
+import { handleCallback, handleMessage, type BotReply } from "./commands";
 
 export interface TelegramBotOptions {
   db: Database;
@@ -96,7 +96,7 @@ export class TelegramBot {
       try {
         updates = await api.call<TelegramUpdate[]>(
           "getUpdates",
-          { offset, timeout, allowed_updates: ["message"] },
+          { offset, timeout, allowed_updates: ["message", "callback_query"] },
           { timeoutMs: (timeout + 10) * 1000, signal },
         );
         backoffMs = 1_000;
@@ -120,29 +120,36 @@ export class TelegramBot {
       }
 
       for (const update of updates) {
-        offset = update.update_id + 1;
+        // Stopping, or another process took over: updates not yet confirmed (offset) go to the next poller.
+        if (signal.aborted) return;
         await this.handle(update).catch((err) =>
           log.error("telegram bot: failed to handle update", { updateId: update.update_id, err }),
         );
+        offset = update.update_id + 1;
+        await redis.set(this.offsetKey, String(offset), "EX", 7 * 24 * 3600);
       }
-      if (updates.length && offset) await redis.set(this.offsetKey, String(offset), "EX", 7 * 24 * 3600);
     }
   }
 
   private async handle(update: TelegramUpdate): Promise<void> {
-    const msg = update.message;
-    if (!msg) return;
-    const reply = await handleMessage({ db: this.opts.db, appUrl: this.opts.appUrl }, msg);
-    if (reply) await this.reply(msg.chat.id, reply);
-  }
-
-  private async reply(chatId: number, reply: BotReply): Promise<void> {
-    const buttons = (reply.buttons ?? []).filter((b) => isPublicUrl(b.url));
-    const inlineLinks = (reply.buttons ?? []).filter((b) => !isPublicUrl(b.url)).map((b) => `\n${b.text}: ${b.url}`);
-    await this.opts.api.sendMessage(chatId, reply.text + (inlineLinks.length ? `\n${inlineLinks.join("")}` : ""), {
-      link_preview_options: { is_disabled: true },
-      ...(buttons.length ? { reply_markup: { inline_keyboard: buttons.map((b) => [{ text: b.text, url: b.url }]) } } : {}),
-    });
+    const { api, log } = this.opts;
+    const deps = { db: this.opts.db, appUrl: this.opts.appUrl };
+    if (update.message) {
+      const reply = await handleMessage(deps, update.message);
+      if (reply) await api.sendMessage(update.message.chat.id, ...render(reply));
+      return;
+    }
+    const cb = update.callback_query;
+    if (!cb) return;
+    const res = await handleCallback(deps, cb);
+    // Always answer, or the tapped button keeps spinning.
+    await api
+      .call("answerCallbackQuery", { callback_query_id: cb.id, ...(res ? { text: res.toast } : {}) })
+      .catch((err) => log.warn("telegram bot: answerCallbackQuery failed", { err: (err as Error).message }));
+    if (res?.edit && cb.message) {
+      const [text, extra] = render(res.edit);
+      await api.call("editMessageText", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text, ...extra });
+    }
   }
 
   private async registerCommands(): Promise<void> {
@@ -155,4 +162,18 @@ export class TelegramBot {
       })
       .catch((err) => this.opts.log.warn("telegram bot: setMyCommands failed", { err: (err as Error).message }));
   }
+}
+
+/** Message text + options for a reply. Without buttons there is no reply_markup, so an edit removes them. */
+function render(reply: BotReply): [string, Record<string, unknown>] {
+  const buttons = reply.buttons ?? [];
+  const links = buttons.flatMap((b) => ("url" in b ? [b] : []));
+  const actions = buttons.flatMap((b) => ("callbackData" in b ? [{ text: b.text, callback_data: b.callbackData }] : []));
+  // Telegram rejects inline buttons pointing at localhost; in dev those links go into the text.
+  const inlineLinks = links.filter((b) => !isPublicUrl(b.url)).map((b) => `\n${b.text}: ${b.url}`);
+  const rows = [...links.filter((b) => isPublicUrl(b.url)).map((b) => [{ text: b.text, url: b.url }]), ...(actions.length ? [actions] : [])];
+  return [
+    reply.text + (inlineLinks.length ? `\n${inlineLinks.join("")}` : ""),
+    { link_preview_options: { is_disabled: true }, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) },
+  ];
 }

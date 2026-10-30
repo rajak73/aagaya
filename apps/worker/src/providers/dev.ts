@@ -1,6 +1,6 @@
 import type { Logger } from "@aagaya/shared";
 import { devOutboxLine } from "../messages";
-import type { ChannelProvider, DeliveryResult, OutgoingAlert } from "./types";
+import { ProviderError, type ChannelProvider, type DeliveryResult, type OutgoingAlert } from "./types";
 
 function recipientLabel(alert: OutgoingAlert): string {
   const r = alert.recipient;
@@ -16,7 +16,7 @@ function recipientLabel(alert: OutgoingAlert): string {
   }
 }
 
-/** Unconfigured channel: log the message and mark it sent with provider "dev" (shown on /dev/outbox). */
+/** Unconfigured channel in development: log the message and mark it sent with provider "dev" (shown on /dev/outbox). */
 export class DevProvider implements ChannelProvider {
   readonly name = "dev";
 
@@ -25,5 +25,18 @@ export class DevProvider implements ChannelProvider {
   async send(alert: OutgoingAlert): Promise<DeliveryResult> {
     this.log.info(devOutboxLine(alert.channel, recipientLabel(alert), alert.copy, alert.url));
     return { provider: this.name, providerMessageId: null };
+  }
+}
+
+/**
+ * Production stand-in for an unconfigured channel: never pretends to deliver and logs nothing about
+ * the recipient. Fan-out doesn't create rows for unconfigured channels in production, so this only
+ * meets rows created before a channel was switched off; they are skipped.
+ */
+export class UnconfiguredProvider implements ChannelProvider {
+  readonly name = "unconfigured";
+
+  async send(alert: OutgoingAlert): Promise<DeliveryResult> {
+    throw new ProviderError(`${alert.channel} is not configured`, { permanent: true, code: "no_recipient" });
   }
 }

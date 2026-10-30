@@ -12,7 +12,9 @@ import {
 
 /**
  * AJIO. A listing is a product code like "469581234_black" (one colour); sizes are variant
- * codes like "469581234003".
+ * codes like "469581234003". Codes are lower-cased. A size-level link (/p/469581234003) shows the
+ * colour's page, so its snapshot carries the colour-level code and URL: every link to one listing
+ * converges on one externalId (see ProductSnapshot.externalId).
  *
  * Data source (verified 2026-10-30): the product page embeds `window.__PRELOADED_STATE__` with
  * product.productDetails.variantOptions[] carrying per-size stock status/level and price.
@@ -31,6 +33,7 @@ export const ajio: StoreAdapter = {
       profile: "navigate",
       // An explicit empty Accept, as in the request shape that got through Akamai during testing.
       accept: "",
+      allowedDomain: "ajio.com",
     });
     return toSnapshot(extractProductDetails(res.body), parsed, res.receivedAt);
   },
@@ -40,8 +43,8 @@ export function parseAjioUrl(url: URL): ParsedProductUrl | null {
   if (!isHostOf(url.hostname, "ajio.com")) return null;
   const segments = url.pathname.split("/").filter(Boolean).map(decodeSegment);
   const p = segments.lastIndexOf("p");
-  const code = p >= 0 ? segments[p + 1] : undefined;
-  if (!code || !/^\d{6,15}(?:_[a-z0-9-]+)?$/i.test(code)) return null;
+  const code = p >= 0 ? segments[p + 1]?.toLowerCase() : undefined;
+  if (!code || !/^\d{6,15}(?:_[a-z0-9-]+)?$/.test(code)) return null;
   // Brand sub-stores (luxe.ajio.com, ...) serve their own product pages; www and m. are the main store.
   const host = normalizeHost(url.hostname);
   const webHost = host === "ajio.com" || host === "m.ajio.com" ? WEB_HOST : host;
@@ -55,15 +58,30 @@ export function parseAjioUrl(url: URL): ParsedProductUrl | null {
 }
 
 /** Page to fetch for a stored listing: the canonical URL if it is an AJIO host, else the main store. */
-function pageUrl(parsed: ParsedProductUrl): string {
-  const code = encodeURIComponent(parsed.externalId);
+function pageUrl(parsed: ParsedProductUrl, code = parsed.externalId): string {
+  let host = WEB_HOST;
   try {
-    const host = new URL(parsed.canonicalUrl).hostname;
-    if (isHostOf(host, "ajio.com")) return `https://${host}/p/${code}`;
+    const canonicalHost = new URL(parsed.canonicalUrl).hostname;
+    if (isHostOf(canonicalHost, "ajio.com")) host = canonicalHost;
   } catch {
-    // fall through
+    // keep the main store
   }
-  return `https://${WEB_HOST}/p/${code}`;
+  return `https://${host}/p/${encodeURIComponent(code)}`;
+}
+
+/**
+ * The listing a page belongs to. A size-level code ("700189364003") or a bare base code
+ * ("700189364") opens its colour's page, whose productDetails.code is the colour-level code
+ * ("700189364_black"); anything else keeps the requested code.
+ */
+export function listingCode(details: JsonObject, requested: string): string {
+  const pageCode = str(details.code)?.toLowerCase();
+  if (!pageCode || pageCode === requested || !/^\d+$/.test(requested) || !/^\d{6,15}_[a-z0-9-]+$/.test(pageCode)) {
+    return requested;
+  }
+  const base = str(details.baseProduct);
+  const isSize = arr(details.variantOptions).some((o) => isObject(o) && str(o.code)?.toLowerCase() === requested);
+  return isSize || (base !== undefined && requested.startsWith(base)) ? pageCode : requested;
 }
 
 export function extractProductDetails(html: string): JsonObject {
@@ -128,9 +146,10 @@ export function toSnapshot(details: JsonObject, parsed: ParsedProductUrl, fetche
   }
   if (!variants.length) throw new StoreFetchError("parse", `AJIO product ${parsed.externalId} has no sizes`);
 
+  const code = listingCode(details, parsed.externalId);
   return {
-    externalId: parsed.externalId,
-    canonicalUrl: parsed.canonicalUrl,
+    externalId: code,
+    canonicalUrl: code === parsed.externalId ? parsed.canonicalUrl : pageUrl(parsed, code),
     title,
     brand: str(details.brandName) ?? str(obj(details, "fnlColorVariantData").brandName) ?? null,
     imageUrl: imageFor(details),

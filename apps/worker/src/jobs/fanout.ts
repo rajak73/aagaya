@@ -20,8 +20,9 @@ import {
 } from "@aagaya/db";
 import type { Logger, NotificationChannel } from "@aagaya/shared";
 import { signedNotificationPath } from "@aagaya/shared/signing";
+import { channelBlocked, type ChannelPolicy } from "../channels";
 import { absoluteUrl, alertCopy } from "../messages";
-import { isSendChannel, type SendItem } from "../queues";
+import { isSendChannel, type SendChannel, type SendItem } from "../queues";
 import type { Stats } from "../stats";
 import { currentPrice, isAlertKind, isEligible, toAlertContext } from "./context";
 
@@ -32,6 +33,7 @@ export interface FanoutDeps {
   db: Database;
   appUrl: string;
   linkSecret: string;
+  channels: ChannelPolicy;
   enqueueSends: (items: SendItem[]) => Promise<void>;
   log: Logger;
   stats?: Stats;
@@ -57,16 +59,21 @@ interface WatchRow {
   whatsappOptIn: boolean;
   email: string | null;
   emailOptIn: boolean;
+  emailVerifiedAt: Date | null;
   telegramChatId: string | null;
   hasPush: boolean;
 }
 
-/** Channels a user gets alerts on, besides the in-app inbox. Unconfigured channels still apply (dev outbox). */
-export function deliveryChannels(u: Omit<WatchRow, "watchId" | "userId" | "maxPricePaise">): NotificationChannel[] {
-  const out: NotificationChannel[] = [];
+/**
+ * Channels a user asked for alerts on, besides the in-app inbox. Email needs a confirmed address,
+ * so nobody can point alerts at someone else's inbox. Whether the channel may be used at all is
+ * up to the ChannelPolicy.
+ */
+export function deliveryChannels(u: Omit<WatchRow, "watchId" | "userId" | "maxPricePaise">): SendChannel[] {
+  const out: SendChannel[] = [];
   if (u.phone && u.whatsappOptIn) out.push("whatsapp");
   if (u.telegramChatId) out.push("telegram");
-  if (u.email && u.emailOptIn) out.push("email");
+  if (u.email && u.emailOptIn && u.emailVerifiedAt) out.push("email");
   if (u.hasPush) out.push("webpush");
   return out;
 }
@@ -75,7 +82,10 @@ export function deliveryChannels(u: Omit<WatchRow, "watchId" | "userId" | "maxPr
  * Fan one restock / price_drop event out to the active watches of its size.
  *
  * Watches are walked in id order (keyset, `batchSize` per transaction) and row-locked, so two
- * events for the same size can't both alert one watch. Per watch the in-app row is inserted
+ * events for the same size can't both alert one watch. Each batch locks the listing row before its
+ * watches: the lock order applySnapshot and the web app's watch writes use too, so they serialise
+ * instead of deadlocking (the notification inserts need a key-share lock on the listing anyway).
+ * Per watch the in-app row is inserted
  * first with ON CONFLICT DO NOTHING: it is the claim on (event, user). Only users whose claim
  * was inserted get their other channels and have their watch flipped to "notified", so a
  * retried job (even one that died between batches) never double-notifies, and a user who
@@ -104,7 +114,10 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
       productPricePaise: products.pricePaise,
       productMrpPaise: products.mrpPaise,
       storeName: stores.name,
+      storeAdapter: stores.adapter,
       sizeLabel: variants.sizeLabel,
+      variantColorLabel: variants.colorLabel,
+      variantOptionValues: variants.optionValues,
       variantInStock: variants.inStock,
       variantActive: variants.isActive,
       variantPricePaise: variants.pricePaise,
@@ -139,12 +152,16 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
   let cursor = 0;
   for (;;) {
     const batch = await db.transaction(async (tx) => {
+      const [listing] = await tx.select({ id: products.id }).from(products).where(eq(products.id, ev.productId)).for("update");
+      if (!listing) return null;
       const rows = await lockActiveWatches(tx, variantId, cursor, deps.batchSize ?? 500);
       if (!rows.length) return null;
 
       const eligible = rows.filter((w) => isEligible(kind, price, w.maxPricePaise));
-      const toSend = eligible.length ? await notifyWatches(tx, eligible) : [];
-      return { lastId: rows[rows.length - 1]!.watchId, toSend, priceSkipped: rows.length - eligible.length };
+      const notified = eligible.length ? await notifyWatches(tx, eligible) : { flipped: 0, toSend: [] };
+      // Same transaction (and listing lock) as the status flips, so the count never lags them.
+      if (notified.flipped) await refreshWatcherCount(tx, ev.productId);
+      return { lastId: rows[rows.length - 1]!.watchId, toSend: notified.toSend, priceSkipped: rows.length - eligible.length };
     });
     if (!batch) break;
     cursor = batch.lastId;
@@ -152,7 +169,6 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
     if (batch.toSend.length) await deps.enqueueSends(batch.toSend);
   }
 
-  await refreshWatcherCount(db, ev.productId);
   deps.stats?.inc("notifications", result.notifications);
   log.info(
     `fanout #${eventId} ${kind} ${ev.sizeLabel} of "${ev.productTitle}": ${result.notified} watchers alerted, ` +
@@ -160,11 +176,12 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
   );
   return result;
 
-  async function notifyWatches(tx: Tx, eligible: WatchRow[]): Promise<SendItem[]> {
+  async function notifyWatches(tx: Tx, eligible: WatchRow[]): Promise<{ flipped: number; toSend: SendItem[] }> {
     const now = new Date();
     const plan = eligible.map((w) => {
       const copy = alertCopy(toAlertContext(ev!, w.maxPricePaise)!);
-      return { w, copy, channels: deliveryChannels(w) };
+      const channels = deliveryChannels(w).filter((c) => !channelBlocked(deps.channels, c, ev!.storeAdapter));
+      return { w, copy, channels };
     });
     const ids = await allocateIds(tx, plan.reduce((n, p) => n + 1 + p.channels.length, 0));
     const row = (p: (typeof plan)[number], channel: NotificationChannel) => {
@@ -191,7 +208,7 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
       .returning({ userId: notifications.userId });
     const claimedUsers = new Set(claimed.map((c) => c.userId));
     const fresh = plan.filter((p) => claimedUsers.has(p.w.userId));
-    if (!fresh.length) return [];
+    if (!fresh.length) return { flipped: 0, toSend: [] };
 
     const others = fresh.flatMap((p) => p.channels.map((c) => row(p, c)));
     const inserted = others.length
@@ -202,14 +219,18 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
           .returning({ id: notifications.id, channel: notifications.channel })
       : [];
 
-    await tx
+    const flipped = await tx
       .update(watches)
       .set({ status: "notified", notifyCount: sql`${watches.notifyCount} + 1`, notifiedAt: now, updatedAt: now })
-      .where(and(inArray(watches.id, fresh.map((p) => p.w.watchId)), eq(watches.status, "active")));
+      .where(and(inArray(watches.id, fresh.map((p) => p.w.watchId)), eq(watches.status, "active")))
+      .returning({ id: watches.id });
 
     result.notified += fresh.length;
     result.notifications += claimed.length + inserted.length;
-    return inserted.flatMap((n) => (isSendChannel(n.channel) ? [{ id: n.id, channel: n.channel }] : []));
+    return {
+      flipped: flipped.length,
+      toSend: inserted.flatMap((n) => (isSendChannel(n.channel) ? [{ id: n.id, channel: n.channel }] : [])),
+    };
   }
 }
 
@@ -223,6 +244,7 @@ async function lockActiveWatches(tx: Tx, variantId: number, afterId: number, lim
       whatsappOptIn: users.whatsappOptIn,
       email: users.email,
       emailOptIn: users.emailOptIn,
+      emailVerifiedAt: users.emailVerifiedAt,
       telegramChatId: users.telegramChatId,
       hasPush: sql<boolean>`exists (select 1 from ${pushSubscriptions} where ${pushSubscriptions.userId} = ${watches.userId})`,
     })

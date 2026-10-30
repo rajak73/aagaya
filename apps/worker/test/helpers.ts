@@ -16,6 +16,7 @@ import {
 } from "@aagaya/db";
 import type { Logger, StoreAdapterId } from "@aagaya/shared";
 import { StoreFetchError, type ProductSnapshot } from "@aagaya/stores";
+import type { ChannelPolicy } from "../src/channels";
 import type { WorkerConfig } from "../src/config";
 import type { FetchProductFn } from "../src/jobs/check";
 
@@ -79,6 +80,12 @@ export const testConfig = (over: Partial<WorkerConfig> = {}): WorkerConfig => ({
   webpush: null,
   ...over,
 });
+
+/** Development policy: every channel allowed (unconfigured ones use the dev outbox). */
+export const DEV_CHANNELS: ChannelPolicy = {
+  production: false,
+  configured: { whatsapp: false, telegram: false, email: false, webpush: false },
+};
 
 export async function waitFor(check: () => Promise<boolean> | boolean, timeoutMs = 15_000, what = "condition"): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -190,6 +197,8 @@ export interface UserOpts {
   whatsappOptIn?: boolean;
   email?: string | null;
   emailOptIn?: boolean;
+  /** Whether the email address is confirmed. Default: true when an email is given. */
+  emailVerified?: boolean;
   telegramChatId?: string | null;
   name?: string | null;
   pushEndpoints?: number;
@@ -204,6 +213,7 @@ export async function createUser(db: Database, o: UserOpts = {}): Promise<string
       whatsappOptIn: o.whatsappOptIn ?? true,
       email: o.email ?? null,
       emailOptIn: o.emailOptIn ?? false,
+      emailVerifiedAt: (o.emailVerified ?? Boolean(o.email)) ? new Date() : null,
       telegramChatId: o.telegramChatId ?? null,
       name: o.name ?? null,
     })

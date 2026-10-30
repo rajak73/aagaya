@@ -54,7 +54,7 @@ export interface EmailVerifyJobData {
  * check: no BullMQ retries — failures are rescheduled via recordCheckFailure's backoff — and removed
  *        on completion so the same jobId can be queued again next cycle.
  * fanout: completed jobs are kept for a day so a duplicate add of the same event is a no-op.
- * fanout/send: retries span ~20 / ~10 minutes to ride out a DB failover, and exhausted jobs are
+ * fanout/send: retries span ~11 / ~5 minutes to ride out a DB failover, and exhausted jobs are
  *        removed so the worker's recovery sweep can re-add them under the same id (both are idempotent).
  */
 export const JOB_OPTIONS = {

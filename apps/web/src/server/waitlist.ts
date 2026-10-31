@@ -277,8 +277,14 @@ const STORE_ORDER = new Map<string, number>(WAITLIST_STORE_OPTIONS.map((o, i) =>
 const orderStores = (ids: string[]) =>
   [...new Set(ids)].filter((id) => STORE_ORDER.has(id)).sort((a, b) => STORE_ORDER.get(a)! - STORE_ORDER.get(b)!);
 
-/** PATCH /api/waitlist/me. Only the fields present in the body change; null clears name/email. */
+/**
+ * PATCH /api/waitlist/me. Only the fields present in the body change; null clears name, email or
+ * the wanted link. Text without a link leaves the wanted link as it was.
+ */
 export async function updateWaitlistEntry(db: DbOrTx, id: number, body: WaitlistSurveyBody): Promise<WaitlistMeDTO> {
+  const wanted = body.wantedUrl === null ? null : parseWantedUrl(body.wantedUrl);
+  const wantedChange =
+    body.wantedUrl === null ? { wantedUrl: null, wantedDomain: null } : wanted ? { wantedUrl: wanted.url, wantedDomain: wanted.domain } : {};
   const [row] = await db
     .update(waitlistEntries)
     .set({
@@ -287,6 +293,7 @@ export async function updateWaitlistEntry(db: DbOrTx, id: number, body: Waitlist
       ...(body.stores !== undefined ? { stores: orderStores(body.stores) } : {}),
       ...(body.soldOutFrequency !== undefined ? { soldOutFrequency: body.soldOutFrequency } : {}),
       ...(body.wouldPay !== undefined ? { wouldPay: body.wouldPay } : {}),
+      ...wantedChange,
       updatedAt: sql`now()`,
     })
     .where(eq(waitlistEntries.id, id))

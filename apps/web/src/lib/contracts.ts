@@ -477,6 +477,8 @@ export const WaitlistSurveyBody = z
     stores: z.array(z.enum(WAITLIST_STORE_OPTIONS.map((o) => o.id) as [string, ...string[]])).max(16).optional(),
     soldOutFrequency: z.enum(SOLD_OUT_FREQUENCIES).optional(),
     wouldPay: z.enum(WOULD_PAY_OPTIONS).optional(),
+    /** Replace the link they're waiting for (e.g. pasted on the not-live page after joining); null clears. */
+    wantedUrl: z.string().trim().max(2000).nullable().optional(),
   })
   .refine((b) => Object.values(b).some((v) => v !== undefined), "nothing to update");
 export type WaitlistSurveyBody = z.infer<typeof WaitlistSurveyBody>;

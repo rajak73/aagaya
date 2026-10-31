@@ -2,11 +2,12 @@ import { cookies } from "next/headers";
 import type { NextRequest, NextResponse } from "next/server";
 import { cache } from "react";
 import { getDb } from "@aagaya/db";
-import { SESSION_COOKIE } from "@aagaya/shared";
+import { SESSION_COOKIE, WAITLIST_COOKIE } from "@aagaya/shared";
 import type { UserDTO } from "@/lib/contracts";
 import { getSessionUser } from "./auth";
 import { isProduction } from "./config";
 import { AppError } from "./errors";
+import { readWaitlistToken, signWaitlistToken, WAITLIST_COOKIE_TTL_SEC } from "./waitlist";
 
 // One lookup per request even if the layout and the page both ask.
 const currentUser = cache(async (): Promise<UserDTO | null> => {
@@ -45,4 +46,22 @@ export function setSessionCookie(res: NextResponse, token: string, expiresAt: Da
 
 export function clearSessionCookie(res: NextResponse) {
   res.cookies.set(SESSION_COOKIE, "", { ...cookieBase(), maxAge: 0 });
+}
+
+// ---- waitlist cookie: a signed entry id, no login (see waitlist.ts)
+
+/** Waitlist entry id from the request's cookie, or null if missing / forged / expired. */
+export const waitlistEntryId = (req: NextRequest) => readWaitlistToken(req.cookies.get(WAITLIST_COOKIE)?.value);
+
+/** Same, for server components. */
+export async function getCurrentWaitlistEntryId(): Promise<number | null> {
+  return readWaitlistToken((await cookies()).get(WAITLIST_COOKIE)?.value);
+}
+
+export function setWaitlistCookie(res: NextResponse, entryId: number) {
+  res.cookies.set(WAITLIST_COOKIE, signWaitlistToken(entryId), { ...cookieBase(), maxAge: WAITLIST_COOKIE_TTL_SEC });
+}
+
+export function clearWaitlistCookie(res: NextResponse) {
+  res.cookies.set(WAITLIST_COOKIE, "", { ...cookieBase(), maxAge: 0 });
 }

@@ -39,9 +39,11 @@ const STORE_SHORTLINK_HOSTS: Record<string, string> = { "myntr.it": "myntra", "a
 /** Generic shorteners: where they lead is unknown, so they say nothing about store demand. */
 const GENERIC_SHORTLINK_HOSTS = new Set(["bit.ly", "tinyurl.com", "t.co", "goo.gl", "rb.gy", "cutt.ly", "is.gd"]);
 
+export const DEMO_STORE_NAME = "AaGaya Demo Store";
+
 /** Store name for a URL on a catalog store (or the demo store), whatever page it is. */
 export function catalogStoreNameForUrl(url: URL): string | null {
-  if (demoHost() && url.host.toLowerCase() === demoHost()) return "AaGaya Demo Store";
+  if (demoHost() && url.host.toLowerCase() === demoHost()) return DEMO_STORE_NAME;
   const host = normalizeHost(url.hostname);
   const viaShortlink = STORE_SHORTLINK_HOSTS[host];
   const known = viaShortlink

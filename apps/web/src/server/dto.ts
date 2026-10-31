@@ -1,7 +1,24 @@
 // Every DB row -> API DTO conversion lives here, so the wire format is defined in one place.
-import { getEnv, productRedirectPath } from "@aagaya/shared";
+import {
+  getEnv,
+  productRedirectPath,
+  SOLD_OUT_FREQUENCIES,
+  WOULD_PAY_OPTIONS,
+  type SoldOutFrequency,
+  type WouldPay,
+} from "@aagaya/shared";
 import { signedNotificationPath } from "@aagaya/shared/signing";
-import type { DemoProduct, Notification, Product, StockEvent, Store, User, Variant, Watch } from "@aagaya/db";
+import type {
+  DemoProduct,
+  Notification,
+  Product,
+  StockEvent,
+  Store,
+  User,
+  Variant,
+  WaitlistEntry,
+  Watch,
+} from "@aagaya/db";
 import type {
   DemoProductDTO,
   NotificationDTO,
@@ -12,9 +29,10 @@ import type {
   StoreDTO,
   UserDTO,
   VariantDTO,
+  WaitlistMeDTO,
   WatchDTO,
 } from "@/lib/contracts";
-import { appUrl, demoStoreBaseUrl, isAdminPhone } from "./config";
+import { appUrl, demoStoreBaseUrl, isAdminPhone, waitlistGoal } from "./config";
 
 export type BuySource = Parameters<typeof productRedirectPath>[1];
 
@@ -165,5 +183,36 @@ export function toDemoProductDTO(d: DemoProduct): DemoProductDTO {
     sizes: d.sizes.map((s) => ({ label: s.label, inStock: s.inStock, qty: s.qty })),
     url: `${base}/demo-store/p/${encodeURIComponent(d.id)}`,
     updatedAt: d.updatedAt.toISOString(),
+  };
+}
+
+const oneOf = <T extends string>(options: readonly T[], v: string | null): T | null =>
+  v !== null && (options as readonly string[]).includes(v) ? (v as T) : null;
+
+export const asSoldOutFrequency = (v: string | null) => oneOf<SoldOutFrequency>(SOLD_OUT_FREQUENCIES, v);
+export const asWouldPay = (v: string | null) => oneOf<WouldPay>(WOULD_PAY_OPTIONS, v);
+
+/** Every survey question answered. Mirrors the admin "surveyed" count. */
+export const isSurveyDone = (e: Pick<WaitlistEntry, "stores" | "soldOutFrequency" | "wouldPay">) =>
+  e.stores.length > 0 && e.soldOutFrequency !== null && e.wouldPay !== null;
+
+export const waitlistReferralUrl = (code: string) => `${appUrl()}/?ref=${encodeURIComponent(code)}`;
+
+/** `position` (1-based) and `total` are computed by the caller (see waitlist.ts). */
+export function toWaitlistMeDTO(e: WaitlistEntry, position: number, total: number): WaitlistMeDTO {
+  return {
+    position,
+    total,
+    isFoundingMember: position <= waitlistGoal(),
+    referralCode: e.referralCode,
+    referralUrl: waitlistReferralUrl(e.referralCode),
+    referralCount: e.referralCount,
+    name: e.name,
+    hasEmail: e.email !== null,
+    stores: e.stores,
+    soldOutFrequency: asSoldOutFrequency(e.soldOutFrequency),
+    wouldPay: asWouldPay(e.wouldPay),
+    surveyDone: isSurveyDone(e),
+    joinedAt: e.createdAt.toISOString(),
   };
 }

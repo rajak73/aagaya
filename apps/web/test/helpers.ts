@@ -22,7 +22,8 @@ export const db = () => getDb();
 export async function resetState() {
   await getDb().execute(sql`
     TRUNCATE clicks, notifications, watches, stock_events, variants, products, stores,
-             otp_codes, sessions, telegram_link_tokens, push_subscriptions, users, demo_products
+             otp_codes, sessions, telegram_link_tokens, push_subscriptions, users, demo_products,
+             waitlist_entries
     RESTART IDENTITY CASCADE`);
   await getRedis().flushdb();
 }

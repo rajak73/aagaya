@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, products, sql, variants, watches } from "@aagaya/db";
 import { DELETE as deleteRoute, PATCH as patchRoute } from "@/app/api/watches/[id]/route";
 import { GET as listRoute, POST as createRoute } from "@/app/api/watches/route";
@@ -262,6 +262,12 @@ describe("watchability on update (resume / re-arm / price)", () => {
 });
 
 describe("watch routes", () => {
+  // The fixture is a real (non-demo) store watched by a non-admin: launch gating is covered in launch.test.ts.
+  beforeEach(() => {
+    vi.stubEnv("LAUNCH_MODE", "open");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it("require a session", async () => {
     const res = await listRoute(request("/api/watches"), undefined);
     expect(res.status).toBe(401);

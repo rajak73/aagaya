@@ -1,7 +1,7 @@
 import { channelConfig, getEnv, normalizeIndianPhone, type LaunchMode } from "@aagaya/shared";
 
-// NODE_ENV, DEV_TOOLS, APP_URL, ADMIN_PHONES and CLIENT_IP_HEADER are read live (not from the cached
-// getEnv()) so tests can flip them.
+// NODE_ENV, DEV_TOOLS, APP_URL, ADMIN_PHONES, CLIENT_IP_HEADER, LAUNCH_MODE and WAITLIST_GOAL are read
+// live (not from the cached getEnv()) so tests can flip them.
 export const isProduction = () => process.env.NODE_ENV === "production";
 
 const trimSlash = (s: string) => s.replace(/\/+$/, "");
@@ -63,5 +63,13 @@ export const exposeDevOtp = () => devToolsEnabled() && !channelConfig().whatsapp
 export const exposeDevEmailLink = () => devToolsEnabled() && !channelConfig().email;
 
 /** "waitlist" until launch: real-store tracking is admin-only, the waitlist is the main CTA. */
-export const launchMode = (): LaunchMode => getEnv().LAUNCH_MODE;
-export const waitlistGoal = (): number => getEnv().WAITLIST_GOAL;
+export function launchMode(): LaunchMode {
+  const raw = process.env.LAUNCH_MODE?.trim();
+  return raw === "open" || raw === "waitlist" ? raw : getEnv().LAUNCH_MODE;
+}
+
+/** Size of the founding cohort ("Founding 100"). */
+export function waitlistGoal(): number {
+  const n = Number(process.env.WAITLIST_GOAL?.trim());
+  return Number.isSafeInteger(n) && n > 0 ? n : getEnv().WAITLIST_GOAL;
+}

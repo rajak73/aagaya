@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/bits";
 import { AnchorButton } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { useWaitlistMe } from "@/lib/waitlist";
 import { whatsappShareHref } from "@/lib/waitlist-copy";
 import { FoundingProgress } from "./founding-progress";
 import { JoinForm } from "./join-form";
+import { SpotCard } from "./spot-card";
 import { WaitlistSurvey } from "./survey";
 import { WaitlistStatus, WhatsAppGlyph } from "./waitlist-status";
 
@@ -36,12 +37,18 @@ export function JoinCard({
   title?: React.ReactNode;
   className?: string;
 }) {
+  // "Already on the list" isn't a sign-up pitch: no "You could be #N" bar there.
+  const [already, setAlready] = useState(false);
   return (
     <div className={cn("relative rounded-3xl border-2 border-ink bg-card p-5 shadow-hard sm:p-6", className)}>
       {title ? <div className="mb-5">{title}</div> : null}
-      <FoundingProgress initial={stats} />
-      <div className="my-5 h-px bg-line" aria-hidden />
-      <JoinForm defaultUrl={defaultUrl} />
+      {already ? null : (
+        <>
+          <FoundingProgress initial={stats} />
+          <div className="my-5 h-px bg-line" aria-hidden />
+        </>
+      )}
+      <JoinForm defaultUrl={defaultUrl} onAlreadyJoinedChange={setAlready} />
     </div>
   );
 }
@@ -56,6 +63,7 @@ export function WaitlistPanel({
   defaultUrl,
   title,
   survey = true,
+  showLeave = false,
   className,
 }: {
   initialEntry?: WaitlistMeDTO | null;
@@ -63,6 +71,8 @@ export function WaitlistPanel({
   defaultUrl?: string;
   title?: React.ReactNode;
   survey?: boolean;
+  /** /waitlist only: the "Leave the waitlist" action. */
+  showLeave?: boolean;
   className?: string;
 }) {
   const { entry, known } = useWaitlistMe(initialEntry);
@@ -73,6 +83,7 @@ export function WaitlistPanel({
         {entry ? (
           <motion.div key="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-4">
             <WaitlistStatus entry={entry} />
+            <SpotCard entry={entry} showLeave={showLeave} />
             {survey ? <WaitlistSurvey entry={entry} /> : null}
           </motion.div>
         ) : !known && initialEntry === undefined ? (
@@ -96,8 +107,8 @@ export function FinalCta({ initialEntry }: { initialEntry?: WaitlistMeDTO | null
     return (
       <div className="mx-auto flex max-w-xl flex-col items-center gap-4">
         <p className="text-lg leading-7 text-ink/75">
-          You&apos;re <b className="font-semibold text-ink">#{entry.position.toLocaleString("en-IN")}</b> in line
-          {entry.isFoundingMember ? " — a Founding Member." : ". Every friend moves you up."}
+          <b className="font-semibold text-ink">You&apos;re in. Now get your friends in.</b>{" "}
+          <span className="whitespace-nowrap">You&apos;re #{entry.position.toLocaleString("en-IN")}{entry.isFoundingMember ? ", a Founding Member" : ""}.</span>
         </p>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
           <AnchorButton href={whatsappShareHref(entry.referralUrl)} target="_blank" rel="noopener" variant="whatsapp" size="lg">

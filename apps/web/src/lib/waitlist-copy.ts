@@ -24,10 +24,15 @@ export const REFERRAL_LINE = `Every friend who joins with your link moves you up
  * renders the preview card under it.
  */
 export function shareMessage(referralUrl: string): string {
-  return `Yeh dekh 👀 AaGaya WhatsApp pe ping karta hai jab tera sold-out size wapas aata hai — Myntra, AJIO, sneaker stores. Launch se pehle waitlist join kar, mere link se: ${referralUrl}`;
+  return `Yeh dekh 👀 AaGaya WhatsApp pe bata deta hai jab tera sold-out size wapas aata hai. Myntra, AJIO, sneaker stores sab. Pehle 100 mein aa ja, mere link se: ${referralUrl}`;
 }
 
 export const whatsappShareHref = (referralUrl: string) => `https://wa.me/?text=${encodeURIComponent(shareMessage(referralUrl))}`;
+
+/** "Send to myself on WhatsApp": the private spot link, so they can restore the spot on any device. */
+export const spotLinkMessage = (privateUrl: string) =>
+  `My AaGaya waitlist spot. Keep this link private, it brings my spot back on any device: ${privateUrl}`;
+export const whatsappSelfHref = (privateUrl: string) => `https://wa.me/?text=${encodeURIComponent(spotLinkMessage(privateUrl))}`;
 
 export const SURVEY = {
   stores: { title: "Where do you shop?", hint: "Pick all that apply — we'll launch with the top ones." },

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, ArrowUpRight, LogOut, Menu, Settings, UserRound } from "lucide-react";
+import { ArrowRight, ChevronRight, LogOut, Menu, Settings, UserRound } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { NotificationBell } from "@/components/inbox";
 import { LinkButton } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { useAppConfig } from "@/lib/app-config";
 import { useMe } from "@/lib/hooks";
 import { useLogout } from "@/lib/session-client";
 import { cn } from "@/lib/utils";
-import { useWaitlistMe } from "@/lib/waitlist";
+import { focusJoinForm, useJoinCardVisible, useWaitlistMe } from "@/lib/waitlist";
 
 function navLinks(loggedIn: boolean, isAdmin: boolean, isDev: boolean, waitlist: boolean) {
   return [
@@ -25,7 +25,10 @@ function navLinks(loggedIn: boolean, isAdmin: boolean, isDev: boolean, waitlist:
   ] as { href: string; label: string; dev?: boolean }[];
 }
 
-/** Primary CTA in waitlist mode: join, or your spot once you're in. */
+/**
+ * Waitlist-mode header CTA: join, or your spot once you're in. Ink, not volt: the page's join card
+ * owns the one volt action. Lands on the number field (B4).
+ */
 function WaitlistCta({ className, size = "sm", onClick }: { className?: string; size?: "sm" | "lg"; onClick?: () => void }) {
   const { entry } = useWaitlistMe();
   if (entry) {
@@ -36,12 +39,25 @@ function WaitlistCta({ className, size = "sm", onClick }: { className?: string; 
     );
   }
   return (
-    <LinkButton href="/#join" variant="volt" size={size} className={className} onClick={onClick}>
+    <LinkButton
+      href="/#join"
+      variant="primary"
+      size={size}
+      className={className}
+      onClick={(e) => {
+        onClick?.();
+        // Already on a page with the join card: scroll + focus instead of a no-op navigation.
+        if (focusJoinForm()) e.preventDefault();
+      }}
+    >
       Join the waitlist
       {size === "lg" ? <ArrowRight aria-hidden /> : null}
     </LinkButton>
   );
 }
+
+/** Pages where the header CTA would only repeat what's on the page. */
+const NO_HEADER_CTA = new Set(["/waitlist", "/login"]);
 
 export function Header() {
   const { user } = useMe();
@@ -54,9 +70,15 @@ export function Header() {
   const loginHref = pathname && pathname !== "/" && pathname !== "/login" ? `/login?next=${encodeURIComponent(pathname)}` : "/login";
   // Whole code point, not [0]: a name starting with an emoji would yield half a surrogate pair.
   const initial = Array.from(user?.name?.trim() ?? "")[0]?.toUpperCase() ?? null;
+  const { entry: waitlistEntry } = useWaitlistMe();
+  // Only the "Join" CTA steps aside; "You're #7" is a status pill, not a competing action.
+  const joinVisible = useJoinCardVisible(pathname) && !waitlistEntry;
+  const showCta = waitlist && !NO_HEADER_CTA.has(pathname ?? "");
+  // Steps aside while the page's own join card is on screen (one volt-level action per view).
+  const ctaClass = cn("h-11 whitespace-nowrap sm:h-10", joinVisible && "!hidden");
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line print:hidden bg-paper/85 backdrop-blur-md supports-[backdrop-filter]:bg-paper/75">
+    <header className="sticky top-0 z-40 border-b border-line bg-paper/[0.97] backdrop-blur-md print:hidden">
       <a
         href="#main"
         className="sr-only z-50 rounded-lg bg-ink px-3 py-2 text-paper focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
@@ -66,7 +88,7 @@ export function Header() {
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-5 sm:px-6 lg:px-8">
         <Logo className="mr-4 shrink-0" />
 
-        <nav aria-label="Main" className="hidden items-center gap-0.5 md:flex">
+        <nav aria-label="Main" className="hidden items-center gap-0.5 lg:flex">
           {links
             .filter((l) => l.href !== "/dashboard" || waitlist)
             .map((l) => {
@@ -77,7 +99,7 @@ export function Header() {
                   href={l.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[14px] font-medium text-ink/65 transition-colors hover:bg-ink/[0.05] hover:text-ink",
+                    "relative inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[14px] font-medium whitespace-nowrap text-ink/65 transition-colors hover:bg-ink/[0.05] hover:text-ink",
                     active && "text-ink after:absolute after:inset-x-3 after:-bottom-[14px] after:h-0.5 after:rounded-full after:bg-ink",
                   )}
                 >
@@ -95,7 +117,7 @@ export function Header() {
             <>
               <NotificationBell />
               {waitlist ? (
-                <WaitlistCta className="hidden sm:inline-flex" />
+                showCta ? <WaitlistCta className={cn(ctaClass, "hidden sm:inline-flex")} /> : null
               ) : (
                 <LinkButton href="/dashboard" size="sm" variant="primary" className="hidden sm:inline-flex">
                   My watchlist
@@ -115,14 +137,14 @@ export function Header() {
               <Link
                 href={loginHref}
                 className={cn(
-                  "h-9 items-center rounded-lg px-3 text-[14px] font-medium text-ink/70 transition-colors hover:bg-ink/[0.05] hover:text-ink",
-                  waitlist ? "hidden sm:inline-flex" : "inline-flex",
+                  "h-9 items-center rounded-lg px-3 text-[14px] font-medium whitespace-nowrap text-ink/70 transition-colors hover:bg-ink/[0.05] hover:text-ink",
+                  waitlist ? "hidden lg:inline-flex" : "inline-flex",
                 )}
               >
                 Log in
               </Link>
               {waitlist ? (
-                <WaitlistCta />
+                showCta ? <WaitlistCta className={ctaClass} /> : null
               ) : (
                 <LinkButton href="/#track" size="sm" variant="volt" className="hidden sm:inline-flex">
                   Track a link
@@ -133,7 +155,7 @@ export function Header() {
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
-            className="-mr-2 grid size-11 place-items-center rounded-xl transition hover:bg-ink/[0.05] md:hidden"
+            className="-mr-2 grid size-11 shrink-0 place-items-center rounded-xl transition hover:bg-ink/[0.05] lg:hidden"
             aria-label="Open menu"
             aria-expanded={menuOpen}
           >
@@ -156,13 +178,13 @@ export function Header() {
                     {l.label}
                     {l.dev ? <span className="ml-2 align-middle font-mono text-[10px] tracking-wider text-muted">DEV</span> : null}
                   </span>
-                  <ArrowUpRight className="size-5 text-faint transition group-hover:text-ink" aria-hidden />
+                  <ChevronRight className="size-5 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" aria-hidden />
                 </Link>
               </li>
             ))}
           </ul>
           <div className="mt-4 grid gap-2.5 border-t border-line pt-5">
-            {waitlist ? <WaitlistCta size="lg" className="w-full" onClick={() => setMenuOpen(false)} /> : null}
+            {showCta ? <WaitlistCta size="lg" className="w-full" onClick={() => setMenuOpen(false)} /> : null}
             {user ? (
               <>
                 <LinkButton href="/dashboard/settings" variant="outline" size="lg" onClick={() => setMenuOpen(false)}>
@@ -187,7 +209,7 @@ export function Header() {
                   </LinkButton>
                 ) : null}
                 <LinkButton href={loginHref} variant="outline" size="lg" onClick={() => setMenuOpen(false)}>
-                  Log in{waitlist ? " to try the demo" : " with WhatsApp"}
+                  Log in{waitlist ? "" : " with WhatsApp"}
                 </LinkButton>
               </>
             )}

@@ -13,7 +13,7 @@ const dmMono = DM_Mono({ variable: "--font-dm-mono", weight: ["400", "500"], sub
 
 const appUrl = process.env.APP_URL || "http://localhost:3000";
 const description =
-  "Size sold out? Paste a Myntra, Ajio or sneaker-store link, pick your size, and get a WhatsApp ping the second it restocks. Free.";
+  "Size sold out? Paste a Myntra, AJIO or sneaker-store link, pick your size, and get a WhatsApp ping the second it restocks. Free. The Founding 100 waitlist is open.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl),
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   description,
   applicationName: "AaGaya",
   manifest: "/manifest.webmanifest",
-  keywords: ["restock alert", "back in stock", "sneakers India", "Myntra size alert", "Ajio restock", "WhatsApp alert"],
+  keywords: ["restock alert", "back in stock", "sneakers India", "Myntra size alert", "AJIO restock", "WhatsApp alert"],
   openGraph: {
     type: "website",
     siteName: "AaGaya",

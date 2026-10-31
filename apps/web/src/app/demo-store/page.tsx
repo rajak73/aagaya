@@ -1,10 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { DemoGrid } from "@/components/demo-store/demo-grid";
 import { safely } from "@/lib/safe";
 import { listDemoProducts } from "@/server/data";
 
-export const metadata = { title: "Shop" };
+export const metadata: Metadata = { title: { absolute: "Gully Market (demo) · AaGaya" } };
 
 export default async function DemoStorePage() {
   const products = await safely("listDemoProducts", listDemoProducts, []);
@@ -17,7 +18,7 @@ export default async function DemoStorePage() {
         />
         <div aria-hidden className="absolute right-24 -top-20 size-44 rounded-full bg-[#e8a317] opacity-80 sm:right-48" />
         <div className="relative max-w-md">
-          <p className="text-xs font-bold tracking-[0.2em] text-white/60 uppercase">Monsoon drop · 2026</p>
+          <p className="text-xs font-bold tracking-[0.2em] text-white/60 uppercase">This week&apos;s drop</p>
           <h1 className="mt-3 text-4xl font-black tracking-tight sm:text-5xl">Fresh pairs. Gone fast.</h1>
           <p className="mt-3 text-white/70">
             Half of these are sold out in popular sizes. Perfect — that&apos;s exactly what you need to try AaGaya.

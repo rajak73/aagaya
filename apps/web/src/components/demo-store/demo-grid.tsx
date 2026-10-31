@@ -56,7 +56,7 @@ export function DemoGrid({ initial }: { initial: DemoProductDTO[] }) {
                     Sold out
                   </span>
                 ) : off ? (
-                  <span className="absolute top-2.5 left-2.5 rounded bg-[#ff3f6c] px-2 py-1 text-[11px] font-bold tracking-wide text-white uppercase">
+                  <span className="absolute top-2.5 left-2.5 rounded bg-[#e0245a] px-2 py-1 text-[11px] font-bold tracking-wide text-white uppercase">
                     {off}% off
                   </span>
                 ) : null}
@@ -69,7 +69,7 @@ export function DemoGrid({ initial }: { initial: DemoProductDTO[] }) {
                   {off ? (
                     <>
                       <span className="text-black/45 line-through">{formatPaise(p.mrpPaise)}</span>
-                      <span className="font-semibold text-[#e65c00]">({off}% OFF)</span>
+                      <span className="font-semibold text-[#c2410c]">({off}% OFF)</span>
                     </>
                   ) : null}
                 </p>

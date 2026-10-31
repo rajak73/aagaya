@@ -65,12 +65,13 @@ export function Providers({
           toastOptions={{
             classNames: {
               toast:
-                "!rounded-2xl !border !border-ink-3 !bg-ink !text-paper !shadow-e3 !font-sans !gap-3 !py-3.5 !px-4",
+                "!items-start !rounded-2xl !border !border-ink-3 !bg-ink !text-paper !shadow-e3 !font-sans !gap-3 !py-3.5 !px-4",
               title: "!font-semibold !text-[15px] !leading-5",
-              description: "!text-paper/70 !text-[13px] !leading-[18px]",
+              description: "!text-paper/70 !text-[13px] !leading-[18px] line-clamp-2",
+              content: "min-w-0",
               actionButton: "!bg-volt !text-ink !font-semibold !rounded-lg !h-8 !px-3 !text-[13px]",
               cancelButton: "!bg-ink-3 !text-paper !rounded-lg",
-              icon: "!text-volt",
+              icon: "!text-volt !mt-0.5",
             },
           }}
         />

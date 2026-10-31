@@ -105,6 +105,12 @@ export function PushSwitch({ push }: { push: ReturnType<typeof usePush> }) {
   );
 }
 
+/**
+ * Whether a push nudge has anything to offer in this state: a button (off), confirmation (on) or
+ * the iPhone install instruction. Hide nudge cards when this is false (blocked / unsupported / loading).
+ */
+export const pushNudgeVisible = (state: PushState | "loading") => state === "off" || state === "on" || state === "needs-install";
+
 export function PushNudgeButton({
   className,
   variant = "outline",
@@ -117,7 +123,8 @@ export function PushNudgeButton({
 }) {
   const own = usePush();
   const { state, busy, enable } = push ?? own;
-  if (state === "loading" || state === "unsupported") return null;
+  // Nothing the user can do from here (blocked / no support): render nothing rather than a dead card.
+  if (!pushNudgeVisible(state)) return null;
   if (state === "on") {
     return (
       <p className={className}>
@@ -127,8 +134,8 @@ export function PushNudgeButton({
       </p>
     );
   }
-  if (state === "denied" || state === "needs-install") {
-    // Nothing to click: explain how to fix it instead of showing a dead button.
+  if (state === "needs-install") {
+    // iPhone: nothing to click yet, but there's a fix — explain it.
     return <p className={cn("max-w-xs text-sm text-muted", className)}>{pushStateCopy(state)}</p>;
   }
   return (

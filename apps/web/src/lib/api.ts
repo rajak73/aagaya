@@ -132,6 +132,10 @@ export const api = {
   verifyOtp: (phone: string, code: string) =>
     request<{ user: UserDTO }>("/api/auth/otp/verify", { method: "POST", body: { phone, code } }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
+  /** Guest session for the demo store (no OTP). */
+  guest: () => request<{ user: UserDTO }>("/api/auth/guest", { method: "POST" }),
+  /** Deletes the account and all its data. */
+  deleteMe: () => request<{ ok: true }>("/api/me", { method: "DELETE" }),
   me: () => request<{ user: UserDTO | null }>("/api/me"),
   updateMe: (body: UpdateMeBody) => request<UpdateMeResponse>("/api/me", { method: "PATCH", body }),
   sendEmailVerification: () => request<EmailVerifyResponse>("/api/me/email/verify", { method: "POST" }),
@@ -169,6 +173,8 @@ export const api = {
   waitlistMe: () => request<{ entry: WaitlistMeDTO | null }>("/api/waitlist/me"),
   updateWaitlistMe: (body: WaitlistSurveyBody) =>
     request<{ entry: WaitlistMeDTO }>("/api/waitlist/me", { method: "PATCH", body }),
+  /** Leave the waitlist (clears the cookie). */
+  leaveWaitlist: () => request<{ ok: true }>("/api/waitlist/me", { method: "DELETE" }),
 
   // dev + admin
   outbox: () => request<{ items: OutboxItemDTO[] }>("/api/dev/outbox"),

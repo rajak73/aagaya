@@ -5,7 +5,8 @@ import { DemoStoreBell } from "@/components/demo-store/demo-store-bell";
 import { devToolsEnabled } from "@/server/config";
 
 export const metadata: Metadata = {
-  title: { default: "Demo Store", template: "%s · AaGaya Demo Store" },
+  // Root template adds " · AaGaya" to the default; product pages read "Name · Gully Market (demo) · AaGaya".
+  title: { default: "Gully Market (demo)", template: "%s · Gully Market (demo) · AaGaya" },
   description: "A pretend shop for trying AaGaya end to end: watch a sold-out size, restock it yourself, get the alert.",
 };
 
@@ -15,10 +16,11 @@ export default function DemoStoreLayout({ children }: LayoutProps<"/demo-store">
     <div className="flex min-h-dvh flex-col bg-white text-[#1d1d1f]">
       <div data-surface="dark" className="bg-ink text-paper">
         <div className="mx-auto flex min-h-11 max-w-6xl items-center gap-3 px-4 py-1.5 text-[13px] sm:px-6">
-          <FlaskConical className="size-4 shrink-0 text-volt" aria-hidden />
+          <FlaskConical className="hidden size-4 shrink-0 text-volt sm:block" aria-hidden />
           <p className="min-w-0 flex-1 truncate">
             <span className="font-semibold text-volt">Demo store</span>
-            <span className="text-paper/70"> — pretend products for trying AaGaya. Nothing here is for sale.</span>
+            <span className="text-paper/70 sm:hidden"> · nothing&apos;s for sale</span>
+            <span className="hidden text-paper/70 sm:inline"> — pretend products for trying AaGaya. Nothing here is for sale.</span>
           </p>
           {isDev ? (
             <Link href="/dev/outbox" className="hidden min-h-11 shrink-0 items-center font-semibold text-paper/80 underline-offset-4 hover:text-volt hover:underline sm:inline-flex">

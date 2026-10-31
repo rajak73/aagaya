@@ -34,10 +34,10 @@ import type {
 } from "@/lib/contracts";
 import { normalizePhoneOrThrow } from "./auth";
 import { normalizeHost } from "./catalog";
-import { waitlistGoal } from "./config";
+import { appUrl, waitlistGoal } from "./config";
 import { asSoldOutFrequency, asWouldPay, iso, isSurveyDone, toWaitlistMeDTO } from "./dto";
 import { AppError } from "./errors";
-import { hitLimit, LIMITS } from "./rate-limit";
+import { LIMITS, spendSharedBudget } from "./rate-limit";
 
 /*
  * Pre-launch waitlist. No login: the visitor's own entry is identified by a signed cookie
@@ -59,12 +59,27 @@ export const WAITLIST_COOKIE_TTL_SEC = 365 * 86_400;
 export const signWaitlistToken = (entryId: number) =>
   signToken(TOKEN_PURPOSE, { id: entryId }, WAITLIST_COOKIE_TTL_SEC, getEnv().SESSION_SECRET);
 
-/** Entry id from a waitlist cookie value, or null if it's missing, forged or expired. */
-export function readWaitlistToken(token: string | null | undefined): number | null {
+function readEntryToken(purpose: string, token: string | null | undefined): number | null {
   if (!token || token.length > 256) return null;
-  const id = verifyToken<{ id?: unknown }>(TOKEN_PURPOSE, token, getEnv().SESSION_SECRET)?.id;
+  const id = verifyToken<{ id?: unknown }>(purpose, token, getEnv().SESSION_SECRET)?.id;
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
 }
+
+/** Entry id from a waitlist cookie value, or null if it's missing, forged or expired. */
+export const readWaitlistToken = (token: string | null | undefined) => readEntryToken(TOKEN_PURPOSE, token);
+
+// The private link ("open your spot on another device") carries its own purpose, so a cookie value
+// can't be replayed as a link or the other way round.
+const CLAIM_PURPOSE = "waitlist-claim";
+export const WAITLIST_CLAIM_TTL_SEC = 365 * 86_400;
+
+export const signWaitlistClaimToken = (entryId: number) =>
+  signToken(CLAIM_PURPOSE, { id: entryId }, WAITLIST_CLAIM_TTL_SEC, getEnv().SESSION_SECRET);
+
+export const readWaitlistClaimToken = (token: string | null | undefined) => readEntryToken(CLAIM_PURPOSE, token);
+
+export const waitlistPrivateUrl = (entryId: number) =>
+  `${appUrl()}/api/waitlist/claim?k=${encodeURIComponent(signWaitlistClaimToken(entryId))}`;
 
 // ---------------------------------------------------------------- referral codes
 
@@ -90,6 +105,8 @@ const rankKey = (alias: string) =>
 // Spelled out: drizzle leaves columns unqualified in single-table selects, which would bind them to the subquery.
 const positionOfRow = () =>
   sql<number>`((SELECT count(*) FROM waitlist_entries w WHERE ${rankKey("w")} < ${rankKey('"waitlist_entries"')}) + 1)::int`;
+const basePositionOfRow = () =>
+  sql<number>`((SELECT count(*) FROM waitlist_entries w WHERE w.id < "waitlist_entries".id) + 1)::int`;
 const totalEntries = () => sql<number>`(SELECT count(*) FROM waitlist_entries)::int`;
 
 /** Every entry's 1-based position, as a subquery to join on (admin lists, export). */
@@ -106,10 +123,27 @@ function rankedEntries(db: DbOrTx) {
 /** The visitor's view of one entry, with its position and the list size, in one query. */
 export async function getWaitlistEntryDTO(db: DbOrTx, id: number): Promise<WaitlistMeDTO | null> {
   const [row] = await db
-    .select({ entry: waitlistEntries, position: positionOfRow(), total: totalEntries() })
+    .select({ entry: waitlistEntries, position: positionOfRow(), basePosition: basePositionOfRow(), total: totalEntries() })
     .from(waitlistEntries)
     .where(eq(waitlistEntries.id, id));
-  return row ? toWaitlistMeDTO(row.entry, Number(row.position), Number(row.total)) : null;
+  if (!row) return null;
+  return toWaitlistMeDTO(row.entry, {
+    position: Number(row.position),
+    basePosition: Number(row.basePosition),
+    total: Number(row.total),
+    privateUrl: waitlistPrivateUrl(id),
+  });
+}
+
+export async function waitlistEntryExists(db: DbOrTx, id: number): Promise<boolean> {
+  const [row] = await db.select({ id: waitlistEntries.id }).from(waitlistEntries).where(eq(waitlistEntries.id, id));
+  return !!row;
+}
+
+/** Id of the entry for an E.164 phone, or null. */
+export async function waitlistEntryIdForPhone(db: DbOrTx, phone: string): Promise<number | null> {
+  const [row] = await db.select({ id: waitlistEntries.id }).from(waitlistEntries).where(eq(waitlistEntries.phone, phone));
+  return row?.id ?? null;
 }
 
 // ---------------------------------------------------------------- join
@@ -144,11 +178,6 @@ export function parseWantedUrl(text: string | null | undefined): { url: string; 
   return null;
 }
 
-async function entryIdByPhone(db: DbOrTx, phone: string): Promise<number | null> {
-  const [row] = await db.select({ id: waitlistEntries.id }).from(waitlistEntries).where(eq(waitlistEntries.phone, phone));
-  return row?.id ?? null;
-}
-
 /** Id of the entry owning a ?ref= code; unknown codes and the caller's own code are ignored. */
 async function findReferrer(db: DbOrTx, ref: string | undefined, callerEntryId: number | null): Promise<number | null> {
   const code = ref?.trim().toUpperCase();
@@ -158,28 +187,13 @@ async function findReferrer(db: DbOrTx, ref: string | undefined, callerEntryId: 
   return row.id;
 }
 
-/** Shared sign-up ceiling. Fails open: a Redis blip shouldn't cost us a sign-up. */
-async function spendJoinBudget(ip: string | null): Promise<void> {
-  const limit = LIMITS.waitlistJoinGlobal;
-  let hit;
-  try {
-    hit = await hitLimit(limit, "all");
-  } catch (err) {
-    log.warn("waitlist join budget unavailable, failing open", { err });
-    return;
-  }
-  if (!hit.exceeded) return;
-  if (hit.count === limit.max + 1) {
-    log.error("WAITLIST JOIN BUDGET EXHAUSTED: refusing all sign-ups for the rest of this window (possible scripted flood)", {
-      limit: limit.max,
-      windowSec: limit.windowSec,
-      ip,
-    });
-  }
-  throw new AppError("RATE_LIMITED", "Lots of people are joining right now, try again in a minute", {
-    retryAfterSec: hit.retryAfterSec,
+/** Shared sign-up ceiling (a scripted flood of fake numbers would ruin the validation data). */
+const spendJoinBudget = (ip: string | null) =>
+  spendSharedBudget(LIMITS.waitlistJoinGlobal, {
+    message: "Lots of people are joining right now, try again in a minute",
+    alert: "WAITLIST JOIN BUDGET EXHAUSTED: refusing all sign-ups for the rest of this window (possible scripted flood)",
+    context: { ip },
   });
-}
 
 export interface JoinInput {
   body: JoinWaitlistBody;
@@ -218,7 +232,7 @@ export async function joinWaitlist(
   const phone = normalizePhoneOrThrow(body.phone);
   await spendJoinBudget(input.ip);
 
-  const existing = await entryIdByPhone(db, phone);
+  const existing = await waitlistEntryIdForPhone(db, phone);
   if (existing !== null) return alreadyJoined(db, existing, input.cookieEntryId);
 
   const referrerId = await findReferrer(db, body.ref, input.cookieEntryId);
@@ -262,7 +276,7 @@ export async function joinWaitlist(
       return { response: { status: "joined", entry: await getWaitlistEntryDTO(db, id) }, cookieEntryId: id };
     }
     // Nothing inserted: the phone joined in a concurrent request, or (rarely) the code was taken.
-    const raced = await entryIdByPhone(db, phone);
+    const raced = await waitlistEntryIdForPhone(db, phone);
     if (raced !== null) return alreadyJoined(db, raced, input.cookieEntryId);
   }
   log.error("could not allocate a waitlist referral code", { attempts: CODE_ATTEMPTS });
@@ -303,6 +317,33 @@ export async function updateWaitlistEntry(db: DbOrTx, id: number, body: Waitlist
   const dto = await getWaitlistEntryDTO(db, id);
   if (!dto) throw new AppError("UNAUTHORIZED", JOIN_FIRST_MESSAGE);
   return dto;
+}
+
+/**
+ * DELETE /api/waitlist/me: leave the waitlist. A referrer loses the credit for this entry (never
+ * below zero); entries this one referred keep their place (their link to it becomes null).
+ * Returns false if the entry was already gone.
+ */
+export async function deleteWaitlistEntry(db: Database, id: number): Promise<boolean> {
+  const deleted = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .delete(waitlistEntries)
+      .where(eq(waitlistEntries.id, id))
+      .returning({ referredById: waitlistEntries.referredById });
+    if (!row) return false;
+    if (row.referredById !== null) {
+      await tx
+        .update(waitlistEntries)
+        .set({ referralCount: sql`greatest(${waitlistEntries.referralCount} - 1, 0)`, updatedAt: sql`now()` })
+        .where(eq(waitlistEntries.id, row.referredById));
+    }
+    return true;
+  });
+  if (deleted) {
+    statsCache = undefined;
+    log.info("waitlist entry deleted by its owner", { id });
+  }
+  return deleted;
 }
 
 // ---------------------------------------------------------------- public stats

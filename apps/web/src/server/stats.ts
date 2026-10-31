@@ -2,7 +2,7 @@ import { KNOWN_STORES } from "@aagaya/stores";
 import { channelConfig } from "@aagaya/shared";
 import { asc, eq, sql, stores, type DbOrTx } from "@aagaya/db";
 import type { ChannelStatusDTO, PublicStatsDTO, StoreDTO } from "@/lib/contracts";
-import { telegramBotUsername } from "./config";
+import { devToolsEnabled, telegramBotUsername } from "./config";
 import { toStoreDTO } from "./dto";
 
 const PUBLIC_STATS_TTL_MS = 30_000;
@@ -64,7 +64,8 @@ export async function listSupportedStores(db: DbOrTx): Promise<StoreDTO[]> {
 
 export function getChannelStatus(): ChannelStatusDTO {
   const c = channelConfig();
-  return { ...c, telegramBotUsername: telegramBotUsername() };
+  // Without WhatsApp a login code only reaches anyone through dev tools (or, for admins, the worker log).
+  return { otp: c.whatsapp || devToolsEnabled(), ...c, telegramBotUsername: telegramBotUsername() };
 }
 
 /** Store row for a slug, or null. */

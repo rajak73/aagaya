@@ -40,6 +40,11 @@ export async function requireAdmin(req: NextRequest): Promise<UserDTO> {
 
 const cookieBase = () => ({ httpOnly: true, sameSite: "lax" as const, secure: isProduction(), path: "/" });
 
+/** Guest accounts (no phone) are demo-only: refuse what needs a real, verified number. */
+export function assertNotGuest(user: UserDTO, message: string): void {
+  if (user.isGuest) throw new AppError("FORBIDDEN", message);
+}
+
 export function setSessionCookie(res: NextResponse, token: string, expiresAt: Date) {
   res.cookies.set(SESSION_COOKIE, token, { ...cookieBase(), expires: expiresAt });
 }

@@ -119,6 +119,7 @@ export function toUserDTO(u: User, pushSubscriptions: number): UserDTO {
   return {
     id: u.id,
     phone: u.phone,
+    isGuest: u.phone === null,
     name: u.name,
     email: u.email,
     emailVerified: u.email !== null && u.emailVerifiedAt !== null,
@@ -198,15 +199,25 @@ export const isSurveyDone = (e: Pick<WaitlistEntry, "stores" | "soldOutFrequency
 
 export const waitlistReferralUrl = (code: string) => `${appUrl()}/?ref=${encodeURIComponent(code)}`;
 
-/** `position` (1-based) and `total` are computed by the caller (see waitlist.ts). */
-export function toWaitlistMeDTO(e: WaitlistEntry, position: number, total: number): WaitlistMeDTO {
+/** Values computed by the caller (see waitlist.ts): ranks, list size and the signed private link. */
+export interface WaitlistComputed {
+  position: number;
+  basePosition: number;
+  total: number;
+  privateUrl: string;
+}
+
+export function toWaitlistMeDTO(e: WaitlistEntry, c: WaitlistComputed): WaitlistMeDTO {
   return {
-    position,
-    total,
-    isFoundingMember: position <= waitlistGoal(),
+    position: c.position,
+    total: c.total,
+    isFoundingMember: c.position <= waitlistGoal(),
     referralCode: e.referralCode,
     referralUrl: waitlistReferralUrl(e.referralCode),
     referralCount: e.referralCount,
+    basePosition: c.basePosition,
+    privateUrl: c.privateUrl,
+    wantedUrl: e.wantedUrl,
     name: e.name,
     hasEmail: e.email !== null,
     stores: e.stores,

@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextResponse } from "next/server";
 import { eq, sql, waitlistEntries } from "@aagaya/db";
-import { WAITLIST_COOKIE, WAITLIST_STORE_OPTIONS } from "@aagaya/shared";
+import { signToken } from "@aagaya/shared/signing";
+import { getEnv, WAITLIST_COOKIE, WAITLIST_STORE_OPTIONS } from "@aagaya/shared";
 import type { AdminWaitlistDTO, JoinWaitlistResponse, WaitlistMeDTO, WaitlistStatsDTO } from "@/lib/contracts";
 import { POST as inviteRoute } from "@/app/api/admin/waitlist/[id]/invite/route";
 import { GET as exportRoute } from "@/app/api/admin/waitlist/export/route";
 import { GET as adminRoute } from "@/app/api/admin/waitlist/route";
-import { GET as meGetRoute, PATCH as mePatchRoute } from "@/app/api/waitlist/me/route";
+import { GET as claimRoute } from "@/app/api/waitlist/claim/route";
+import { DELETE as meDeleteRoute, GET as meGetRoute, PATCH as mePatchRoute } from "@/app/api/waitlist/me/route";
 import { POST as joinRoute } from "@/app/api/waitlist/route";
 import { GET as statsRoute } from "@/app/api/waitlist/stats/route";
 import { LIMITS } from "@/server/rate-limit";
@@ -20,6 +22,8 @@ import {
   parseWantedUrl,
   readWaitlistToken,
   REFERRAL_ALPHABET,
+  readWaitlistClaimToken,
+  signWaitlistClaimToken,
   signWaitlistToken,
   toCsv,
 } from "@/server/waitlist";
@@ -79,6 +83,9 @@ const rows = () => db().select().from(waitlistEntries).orderBy(waitlistEntries.i
 const rowById = async (id: number) => (await db().select().from(waitlistEntries).where(eq(waitlistEntries.id, id)))[0]!;
 const rowByCode = async (code: string) => (await db().select().from(waitlistEntries).where(eq(waitlistEntries.referralCode, code)))[0]!;
 
+/** WaitlistMeDTO minus privateUrl, whose signed token carries a fresh expiry on every read. */
+const stable = (e: WaitlistMeDTO | null) => (e ? { ...e, privateUrl: expect.stringMatching(/\/api\/waitlist\/claim\?k=/) } : e);
+
 /** Direct insert for fixtures (bypasses the API and its limits). */
 async function insertEntry(over: Partial<typeof waitlistEntries.$inferInsert> = {}) {
   const [row] = await db()
@@ -111,8 +118,12 @@ describe("POST /api/waitlist", () => {
       soldOutFrequency: null,
       wouldPay: null,
       surveyDone: false,
+      basePosition: 1,
+      wantedUrl: null,
     });
     expect(entry.referralCode).toMatch(CODE_RE);
+    expect(entry.privateUrl).toMatch(/^http:\/\/app\.test\/api\/waitlist\/claim\?k=[\w.%-]+$/);
+    expect(readWaitlistClaimToken(new URL(entry.privateUrl).searchParams.get("k"))).toBe(1);
     expect(entry.referralUrl).toBe(`http://app.test/?ref=${entry.referralCode}`);
     expect(new Date(entry.joinedAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
 
@@ -129,7 +140,7 @@ describe("POST /api/waitlist", () => {
     expect(readWaitlistToken(cookie)).toBe(row!.id);
 
     // the cookie identifies the entry
-    expect((await me(cookie)).entry).toEqual(entry);
+    expect((await me(cookie)).entry).toEqual(stable(entry));
   });
 
   it("marks the cookie Secure in production", async () => {
@@ -329,7 +340,11 @@ describe("position", () => {
     expect(new Set(p).size).toBe(8);
 
     const top = (await getWaitlistEntryDTO(db(), e[6]!.id))!;
-    expect(top).toMatchObject({ position: 1, total: 8, isFoundingMember: true, referralCount: 2 });
+    expect(top).toMatchObject({ position: 1, basePosition: 7, total: 8, isFoundingMember: true, referralCount: 2 });
+    // basePosition is join order alone, whatever the referrals did
+    const base: number[] = [];
+    for (const x of e) base.push((await getWaitlistEntryDTO(db(), x.id))!.basePosition);
+    expect(base).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect((await getWaitlistEntryDTO(db(), e[2]!.id))!.isFoundingMember).toBe(false); // position 4 > goal 3
 
     // the admin list agrees
@@ -381,7 +396,7 @@ describe("GET/PATCH /api/waitlist/me", () => {
     // null clears name/email; an empty stores list un-completes the survey
     r = await patchMe({ name: null, email: null, stores: [] }, cookie);
     expect(r.json.entry).toMatchObject({ name: null, hasEmail: false, stores: [], surveyDone: false });
-    expect((await me(cookie)).entry).toEqual(r.json.entry);
+    expect((await me(cookie)).entry).toEqual(stable(r.json.entry));
   });
 
   it("replaces the wanted link (not-live page after joining); junk keeps it, null clears it", async () => {
@@ -394,8 +409,126 @@ describe("GET/PATCH /api/waitlist/me", () => {
     expect(r.res.status).toBe(200);
     expect(await rows()).toMatchObject([{ wantedDomain: "ajio.com" }]);
 
+    expect(r.json.entry.wantedUrl).toBe("https://www.ajio.com/x/p/469581234_black");
+
     r = await patchMe({ wantedUrl: null }, cookie);
     expect(await rows()).toMatchObject([{ wantedUrl: null, wantedDomain: null }]);
+    expect(r.json.entry.wantedUrl).toBeNull();
+  });
+});
+
+async function claim(k: string | null, ip = nextIp()) {
+  const url = k === null ? "/api/waitlist/claim" : `/api/waitlist/claim?k=${encodeURIComponent(k)}`;
+  const res = await claimRoute(request(url, { headers: { "x-forwarded-for": ip } }));
+  return { status: res.status, location: res.headers.get("location"), cookie: cookieOf(res), res };
+}
+
+describe("private link: GET /api/waitlist/claim", () => {
+  it("restores the entry's cookie on another device and lands on /waitlist", async () => {
+    const owner = await join({ phone: nextPhone(), wantedUrl: "https://www.myntra.com/123456/buy" });
+    const k = new URL(owner.json.entry!.privateUrl).searchParams.get("k");
+    const r = await claim(k);
+    expect(r.status).toBe(302);
+    expect(r.location).toBe("/waitlist");
+    expect(r.res.headers.get("cache-control")).toBe("no-store");
+    expect(r.res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(r.res.headers.get("set-cookie")).toMatch(/HttpOnly/i);
+    const restored = (await me(r.cookie)).entry!;
+    expect(restored).toMatchObject({
+      referralCode: owner.json.entry!.referralCode,
+      wantedUrl: "https://www.myntra.com/123456/buy",
+    });
+    // a device with another entry's cookie switches to the claimed one
+    const other = await join({ phone: nextPhone() });
+    const switched = await claimRoute(
+      request(`/api/waitlist/claim?k=${encodeURIComponent(k!)}`, { headers: { cookie: `${WAITLIST_COOKIE}=${other.cookie}` } }),
+    );
+    expect(readWaitlistToken(cookieOf(switched))).toBe(readWaitlistToken(owner.cookie));
+  });
+
+  it("invalid, expired, wrong-purpose and deleted-entry links land on ?claim=invalid without a cookie", async () => {
+    const { cookie, json } = await join({ phone: nextPhone() });
+    const id = readWaitlistToken(cookie)!;
+    const secret = getEnv().SESSION_SECRET;
+    const bad = [
+      null,
+      "",
+      "garbage",
+      "//evil.example/x",
+      cookie!, // the cookie value is not a claim link
+      signToken("waitlist-claim", { id }, -10, secret), // expired
+      signToken("waitlist-claim", { id: "1" }, 3600, secret),
+      `${signWaitlistClaimToken(id).split(".")[0]}.forged`,
+    ];
+    for (const k of bad) {
+      const r = await claim(k);
+      expect(r.status, String(k)).toBe(302);
+      expect(r.location, String(k)).toBe("/waitlist?claim=invalid");
+      expect(r.cookie, String(k)).toBeNull();
+    }
+    // a valid link for an entry that has since left the list
+    const k = new URL(json.entry!.privateUrl).searchParams.get("k");
+    await db().delete(waitlistEntries).where(eq(waitlistEntries.id, id));
+    expect((await claim(k)).location).toBe("/waitlist?claim=invalid");
+  });
+
+  it("is rate-limited per client (and still just redirects)", async () => {
+    const { json } = await join({ phone: nextPhone() });
+    const k = new URL(json.entry!.privateUrl).searchParams.get("k");
+    const ip = "203.0.113.50";
+    for (let i = 0; i < LIMITS.waitlistClaimIp.max; i++) expect((await claim("nope", ip)).status).toBe(302);
+    const limited = await claim(k, ip);
+    expect(limited.location).toBe("/waitlist?claim=invalid");
+    expect(limited.cookie).toBeNull();
+    expect((await claim(k)).location).toBe("/waitlist");
+  });
+});
+
+describe("DELETE /api/waitlist/me", () => {
+  const leave = async (cookie?: string | null) => {
+    const res = await meDeleteRoute(request("/api/waitlist/me", { method: "DELETE", headers: cookieHeader({ cookie }) }), undefined);
+    return { res, json: (await res.json()) as { ok?: true; error?: { code: string; message: string } } };
+  };
+
+  it("needs the cookie", async () => {
+    expect((await leave()).res.status).toBe(401);
+    expect((await leave("forged.token")).res.status).toBe(401);
+    expect((await leave(signWaitlistToken(4242))).json.error).toEqual({ code: "UNAUTHORIZED", message: "Join the waitlist first" });
+  });
+
+  it("deletes the entry, takes back the referrer's credit and clears the cookie", async () => {
+    const asha = await join({ phone: nextPhone() });
+    const code = asha.json.entry!.referralCode;
+    const raviPhone = nextPhone();
+    const ravi = await join({ phone: raviPhone, ref: code });
+    const friendOfRavi = await join({ phone: nextPhone(), ref: ravi.json.entry!.referralCode });
+    expect((await rowByCode(code)).referralCount).toBe(1);
+    await getWaitlistStats(db(), { fresh: true });
+
+    const out = await leave(ravi.cookie);
+    expect(out.res.status).toBe(200);
+    expect(out.json).toEqual({ ok: true });
+    expect(out.res.headers.get("set-cookie")).toMatch(new RegExp(`^${WAITLIST_COOKIE}=;.*Max-Age=0`, "i"));
+
+    expect(await rows()).toHaveLength(2);
+    expect((await rowByCode(code)).referralCount).toBe(0);
+    // whoever Ravi referred keeps their place and source
+    expect(await rowByCode(friendOfRavi.json.entry!.referralCode)).toMatchObject({ referredById: null, source: "referral" });
+    expect((await me(ravi.cookie)).entry).toBeNull();
+    expect((await getWaitlistStats(db())).total).toBe(2); // cache dropped
+    expect((await leave(ravi.cookie)).res.status).toBe(401);
+
+    // the phone can join again from scratch
+    const again = await join({ phone: raviPhone });
+    expect(again.json.status).toBe("joined");
+  });
+
+  it("never takes a referrer below zero", async () => {
+    const asha = await join({ phone: nextPhone() });
+    const ravi = await join({ phone: nextPhone(), ref: asha.json.entry!.referralCode });
+    await db().update(waitlistEntries).set({ referralCount: 0 }).where(eq(waitlistEntries.referralCode, asha.json.entry!.referralCode));
+    expect((await leave(ravi.cookie)).res.status).toBe(200);
+    expect((await rowByCode(asha.json.entry!.referralCode)).referralCount).toBe(0);
   });
 });
 

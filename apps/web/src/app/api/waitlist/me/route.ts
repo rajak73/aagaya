@@ -5,7 +5,13 @@ import { AppError } from "@/server/errors";
 import { json, readJson, route } from "@/server/http";
 import { LIMITS, rateLimit } from "@/server/rate-limit";
 import { clearWaitlistCookie, waitlistEntryId } from "@/server/session";
-import { EMAIL_MESSAGE, getWaitlistEntryDTO, JOIN_FIRST_MESSAGE, updateWaitlistEntry } from "@/server/waitlist";
+import {
+  deleteWaitlistEntry,
+  EMAIL_MESSAGE,
+  getWaitlistEntryDTO,
+  JOIN_FIRST_MESSAGE,
+  updateWaitlistEntry,
+} from "@/server/waitlist";
 
 /** GET /api/waitlist/me: the caller's own entry, or null. A stale or forged cookie is cleared. */
 export const GET = route(async (req) => {
@@ -23,4 +29,13 @@ export const PATCH = route(async (req) => {
   await rateLimit(LIMITS.waitlistUpdateEntry, String(id), { failOpen: true });
   const body = await readJson(req, WaitlistSurveyBody, { messages: { email: EMAIL_MESSAGE } });
   return json({ entry: await updateWaitlistEntry(getDb(), id, body) });
+});
+
+/** DELETE /api/waitlist/me: leave the waitlist. Needs the waitlist cookie; clears it. */
+export const DELETE = route(async (req) => {
+  const id = waitlistEntryId(req);
+  if (id === null || !(await deleteWaitlistEntry(getDb(), id))) throw new AppError("UNAUTHORIZED", JOIN_FIRST_MESSAGE);
+  const res = json({ ok: true as const });
+  clearWaitlistCookie(res);
+  return res;
 });

@@ -23,7 +23,7 @@ import { OtpLogin } from "@/components/auth/otp-login";
 import { PushNudgeButton, TelegramNudgeButton } from "@/components/channels/channel-controls";
 import { PasteLinkForm } from "@/components/paste-link-form";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
-import { LiveDot, Sticker } from "@/components/ui/bits";
+import { Badge, Chip, LiveDot } from "@/components/ui/bits";
 import { AnchorButton, Button, LinkButton } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
@@ -36,6 +36,7 @@ import { useChannels, useMe, useNow, useWatches } from "@/lib/hooks";
 import { sizeList, sizePhrase } from "@/lib/product";
 import { useOnLoggedIn } from "@/lib/session-client";
 import { FALLBACK_STORES } from "@/lib/stores";
+import { WaitlistOnlyView } from "@/components/waitlist/waitlist-only";
 import { cn, plural, timeAgo } from "@/lib/utils";
 import { isSoldOut, SizeGrid } from "./size-grid";
 
@@ -49,27 +50,27 @@ function ResolveLoading({ url }: { url: string }) {
   }, []);
   const host = hostOf(url);
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12" aria-busy="true">
-      <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:gap-12">
-        <div className="relative aspect-square overflow-hidden rounded-[32px] border-2 border-ink bg-card">
+    <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-6 sm:py-12 lg:px-8" aria-busy="true">
+      <div className="grid gap-8 lg:grid-cols-[1fr_1.05fr] lg:gap-12">
+        <div className="relative hidden aspect-square overflow-hidden rounded-3xl lg:block">
           <div className="skeleton absolute inset-0 rounded-none" />
           <div className="absolute inset-0 grid place-items-center">
             <motion.div
-              className="grid size-28 place-items-center rounded-3xl border-2 border-ink bg-volt shadow-hard"
-              animate={{ rotate: [0, -8, 8, -4, 0], y: [0, -6, 0] }}
-              transition={{ repeat: Infinity, duration: 1.6, ease: "easeInOut" }}
+              className="grid size-20 place-items-center rounded-2xl bg-card text-ink shadow-e2"
+              animate={{ y: [0, -6, 0] }}
+              transition={{ repeat: Infinity, duration: 1.8, ease: "easeInOut" }}
             >
-              <ShoppingBag className="size-12" strokeWidth={2.2} aria-hidden />
+              <ShoppingBag className="size-9" strokeWidth={1.8} aria-hidden />
             </motion.div>
           </div>
         </div>
         <div>
           {host ? (
-            <span className="inline-flex max-w-full items-center gap-2 rounded-full border-2 border-ink bg-card px-3 py-1 text-sm font-semibold">
-              <LiveDot /> <span className="truncate">{host}</span>
+            <span className="inline-flex h-8 max-w-full items-center gap-2 rounded-full border border-line-strong bg-card px-3 text-[13px] font-semibold">
+              <LiveDot pulse /> <span className="truncate">{host}</span>
             </span>
           ) : null}
-          <div className="mt-5 h-[88px] sm:h-[112px]" role="status" aria-live="polite">
+          <div className="mt-5 h-[76px] sm:h-[100px]" role="status" aria-live="polite">
             <AnimatePresence mode="wait">
               <motion.p
                 key={line}
@@ -77,7 +78,7 @@ function ResolveLoading({ url }: { url: string }) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -14 }}
                 transition={{ duration: 0.25 }}
-                className="display text-[44px] sm:text-6xl"
+                className="display text-[36px] sm:text-5xl"
               >
                 {LOADING_LINES[line]}
               </motion.p>
@@ -90,12 +91,7 @@ function ResolveLoading({ url }: { url: string }) {
           </div>
           <div className="mt-8 grid grid-cols-3 gap-2.5 sm:grid-cols-4">
             {Array.from({ length: 6 }, (_, i) => (
-              <motion.div
-                key={i}
-                className="skeleton h-[68px] rounded-2xl"
-                animate={{ scale: [1, 1.06, 1] }}
-                transition={{ repeat: Infinity, duration: 1.2, delay: i * 0.12 }}
-              />
+              <div key={i} className="skeleton h-16 rounded-xl" />
             ))}
           </div>
         </div>
@@ -108,6 +104,23 @@ function ResolveLoading({ url }: { url: string }) {
 
 function ResolveError({ error, url, onRetry, retrying }: { error: unknown; url: string; onRetry: () => void; retrying: boolean }) {
   const code = error instanceof ApiClientError ? error.code : "INTERNAL";
+  if (code === "WAITLIST_ONLY") return <WaitlistOnlyView url={url} />;
+  return <ResolveErrorCard code={code} error={error} url={url} onRetry={onRetry} retrying={retrying} />;
+}
+
+function ResolveErrorCard({
+  code,
+  error,
+  url,
+  onRetry,
+  retrying,
+}: {
+  code: ApiClientError["code"];
+  error: unknown;
+  url: string;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
   const copy = resolveErrorCopy(code, url, error instanceof ApiClientError ? error.message : undefined);
   const { data } = useSWR<{ stores: StoreDTO[] }>(copy.stores ? "/api/stores" : null);
   const apiStores = data?.stores ?? [];
@@ -116,14 +129,14 @@ function ResolveError({ error, url, onRetry, retrying }: { error: unknown; url: 
     : [...FALLBACK_STORES.filter((s) => s.adapter !== "demo"), ...apiStores.filter((s) => s.adapter === "demo")];
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-16">
-      <div className="rounded-[32px] border-2 border-ink bg-card p-6 shadow-hard-lg sm:p-10">
-        <div className="grid size-14 -rotate-6 place-items-center rounded-2xl border-2 border-ink bg-hot shadow-hard-sm">
-          <TriangleAlert className="size-7" aria-hidden />
+    <div className="mx-auto w-full max-w-2xl px-5 py-10 sm:px-6 sm:py-16">
+      <div className="surface rounded-3xl p-6 sm:p-10">
+        <div className="grid size-12 place-items-center rounded-2xl bg-hot-soft text-hot-ink">
+          <TriangleAlert className="size-6" aria-hidden />
         </div>
-        <h1 className="display mt-6 text-[44px] sm:text-6xl">{copy.title}</h1>
-        <p className="mt-3 text-lg leading-relaxed text-ink/75">{copy.body}</p>
-        <p className="mt-4 truncate rounded-xl bg-paper px-3 py-2 font-mono text-xs text-muted" title={url}>
+        <h1 className="display mt-6 text-[36px] sm:text-5xl">{copy.title}</h1>
+        <p className="mt-3 text-[17px] leading-[26px] text-ink/75">{copy.body}</p>
+        <p className="mt-5 truncate rounded-xl bg-paper px-3 py-2 font-mono text-xs text-muted" title={url}>
           {url}
         </p>
 
@@ -140,7 +153,7 @@ function ResolveError({ error, url, onRetry, retrying }: { error: unknown; url: 
         {copy.retry ? (
           <div className="mt-8 flex flex-wrap gap-3">
             <Button variant="volt" size="lg" onClick={onRetry} loading={retrying}>
-              <RefreshCw className="size-5" aria-hidden /> Try again
+              <RefreshCw aria-hidden /> Try again
             </Button>
             <LinkButton href="/" variant="outline" size="lg">
               Paste another link
@@ -163,9 +176,9 @@ function ResolveError({ error, url, onRetry, retrying }: { error: unknown; url: 
           </div>
         ) : null}
 
-        <p className="mt-8 border-t-2 border-dashed border-ink/15 pt-5 text-sm text-muted">
+        <p className="mt-8 border-t border-line pt-5 text-sm text-muted">
           Just exploring?{" "}
-          <Link href="/demo-store" className="font-semibold text-ink underline decoration-volt decoration-[3px] underline-offset-4">
+          <Link href="/demo-store" className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
             Try the demo store
           </Link>{" "}
           — it works end to end.
@@ -206,32 +219,32 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
   const name = productDisplayName(product.brand, product.title);
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 sm:py-14">
+    <div className="mx-auto w-full max-w-2xl px-5 py-8 sm:px-6 sm:py-14">
       <motion.div
         initial={{ opacity: 0, y: 24, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 260, damping: 22 }}
-        className="relative overflow-hidden rounded-[32px] border-2 border-ink bg-volt p-6 shadow-hard-lg sm:p-10"
+        className="relative overflow-hidden rounded-3xl border-2 border-ink bg-volt p-6 shadow-hard sm:p-9"
       >
-        <Sticker tone="ink" rotate={-4}>
+        <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-ink px-3 text-[13px] font-semibold text-volt">
           <BellRing className="size-3.5" aria-hidden /> Watch on
-        </Sticker>
-        <h1 className="display mt-5 text-[52px] sm:text-7xl" tabIndex={-1}>
+        </span>
+        <h1 className="display mt-5 text-[44px] sm:text-[64px]" tabIndex={-1}>
           Done! Hum bata denge jab aa jaye.
         </h1>
-        <p className="mt-4 text-lg text-ink/80">
+        <p className="mt-4 text-[17px] leading-[26px] text-ink/80">
           We&apos;re watching <b>{watches.length === 1 ? sizePhrase(watches[0].variant.sizeLabel) : plural(watches.length, "size")}</b> of{" "}
           {name}. One ping the moment it&apos;s back — then you go cop.
         </p>
 
-        <div className="mt-6 flex items-center gap-4 rounded-2xl border-2 border-ink bg-card p-3">
-          <ProductImage src={product.imageUrl} alt="" className="size-20 shrink-0 rounded-xl border-2 border-ink" />
+        <div className="mt-6 flex items-center gap-4 rounded-2xl bg-card p-3 shadow-e1">
+          <ProductImage src={product.imageUrl} alt="" className="size-20 shrink-0 rounded-xl" imgClassName="object-contain" />
           <div className="min-w-0">
-            <p className="line-clamp-2 font-bold">{name}</p>
+            <p className="line-clamp-2 font-semibold">{name}</p>
             <ul className="mt-2 flex flex-wrap gap-1.5">
               {watches.map((w) => (
-                <li key={w.id} className="rounded-lg border-2 border-ink bg-volt px-2 py-0.5 text-sm font-bold">
-                  {w.variant.sizeLabel}
+                <li key={w.id}>
+                  <Badge tone="ink">{w.variant.sizeLabel}</Badge>
                 </li>
               ))}
             </ul>
@@ -251,13 +264,13 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.25 }}
-        className="mt-6 rounded-[28px] border-2 border-ink bg-card p-6 sm:p-8"
+        className="surface mt-4 rounded-2xl p-5 sm:p-6"
         aria-labelledby="faster-title"
       >
-        <h2 id="faster-title" className="text-xl font-bold">
+        <h2 id="faster-title" className="text-lg leading-6 font-semibold tracking-[-0.01em]">
           Want it even faster?
         </h2>
-        <p className="mt-1 text-[15px] text-muted">Restocks sell out in minutes. Add a second channel so you never miss the ping.</p>
+        <p className="mt-1 text-[15px] leading-[22px] text-muted">Restocks sell out in minutes. Add a second channel so you never miss the ping.</p>
         <div className="mt-5 flex flex-wrap gap-3">
           <PushNudgeButton />
           {channels?.telegram || channels?.telegramBotUsername ? <TelegramNudgeButton /> : null}
@@ -269,21 +282,22 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4 }}
-          className="mt-6 rounded-[28px] border-2 border-dashed border-ink bg-paper p-6 sm:p-8"
+          className="mt-4 rounded-2xl bg-ink p-5 text-paper sm:p-6"
+          data-surface="dark"
         >
-          <p className="flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-muted uppercase">
+          <p className="eyebrow flex items-center gap-2 !text-paper/55">
             <Sparkles className="size-3.5" aria-hidden /> Demo time
           </p>
-          <h2 className="mt-2 text-xl font-bold">Now restock it yourself</h2>
-          <p className="mt-1 text-[15px] text-muted">
+          <h2 className="mt-2 text-lg leading-6 font-semibold tracking-[-0.01em]">Now restock it yourself</h2>
+          <p className="mt-1 text-[15px] text-paper/65">
             Open the demo product, flip your size back in stock from the store-admin panel and watch the alert land.
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
-            <LinkButton href={`/demo-store/p/${demoId}`} variant="primary">
-              Open store admin <ArrowRight className="size-4" aria-hidden />
+            <LinkButton href={`/demo-store/p/${demoId}`} variant="volt" className="border-volt shadow-[0_3px_0_0_#7fa81c]">
+              Open store admin <ArrowRight aria-hidden />
             </LinkButton>
             {devTools ? (
-              <LinkButton href="/dev/outbox" variant="outline">
+              <LinkButton href="/dev/outbox" variant="dark-outline">
                 Watch the outbox <ArrowUpRight className="size-4" aria-hidden />
               </LinkButton>
             ) : null}
@@ -291,7 +305,7 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
         </motion.section>
       ) : null}
 
-      <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
         <LinkButton href="/dashboard" variant="primary" size="lg" className="sm:flex-1">
           See my watchlist
         </LinkButton>
@@ -337,6 +351,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
   const [loginOpen, setLoginOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<WatchDTO[] | null>(null);
+  const [waitlistOnly, setWaitlistOnly] = useState(false);
 
   const priceTargetPaise = priceOn && priceRupees ? Math.round(Number(priceRupees) * 100) || null : null;
   const currentPrice = product?.pricePaise ?? null;
@@ -380,6 +395,8 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
     } catch (err) {
       if (isApiError(err, "UNAUTHORIZED")) {
         setLoginOpen(true);
+      } else if (isApiError(err, "WAITLIST_ONLY")) {
+        setWaitlistOnly(true);
       } else if (isApiError(err, "NOT_WATCHABLE")) {
         toast("Arre! One of those sizes just came back in stock", {
           description: "Grab it now — we've refreshed the sizes.",
@@ -414,6 +431,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
   if (error && !product) return <ResolveError error={error} url={url} onRetry={() => void mutate()} retrying={isValidating} />;
   if (!product) return <ResolveLoading url={url} />;
   if (created) return <Success product={product} watches={created} />;
+  if (waitlistOnly) return <WaitlistOnlyView url={url} />;
 
   const ctaLabel =
     effective.length === 0
@@ -423,7 +441,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
         : `Notify me · ${effective.length} sizes`;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pt-5 pb-32 sm:px-6 sm:pt-8 lg:pb-16">
+    <div className="mx-auto w-full max-w-6xl px-5 pt-5 pb-32 sm:px-6 sm:pt-8 lg:px-8 lg:pb-16">
       <Link href="/" className="inline-flex items-center gap-1.5 rounded-lg py-1 text-sm font-semibold text-muted hover:text-ink">
         <ArrowLeft className="size-4" aria-hidden /> Paste another link
       </Link>
@@ -436,7 +454,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
               src={product.imageUrl}
               alt={product.title}
               eager
-              className="aspect-square rounded-[32px] border-2 border-ink shadow-hard-lg"
+              className="surface aspect-square rounded-3xl"
               imgClassName="object-contain bg-card"
             />
             <div className="absolute top-4 left-4">
@@ -444,10 +462,9 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
             </div>
             {others > 0 ? (
               <div className="absolute right-4 bottom-4">
-                <Sticker tone="ink" rotate={3}>
-                  <Users className="size-3.5" aria-hidden /> {ownActive ? plural(others, "other person", "other people") : plural(others, "person", "people")}{" "}
-                  watching
-                </Sticker>
+                <Badge tone="ink" className="h-7 px-2.5 text-[13px]">
+                  <Users aria-hidden /> {ownActive ? plural(others, "other person", "other people") : plural(others, "person", "people")} watching
+                </Badge>
               </div>
             ) : null}
           </div>
@@ -461,12 +478,12 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
               src={product.imageUrl}
               alt={product.title}
               eager
-              className="size-28 shrink-0 rounded-2xl border-2 border-ink shadow-hard-sm"
+              className="size-28 shrink-0 rounded-2xl border border-line"
               imgClassName="object-contain bg-card"
             />
             <div className="min-w-0 pt-0.5">
               <StoreBadge store={product.store} size="xs" />
-              <h1 className="mt-2 text-xl leading-tight font-bold tracking-tight">{product.title}</h1>
+              <h1 className="mt-2 text-xl leading-6 font-semibold tracking-[-0.015em]">{product.title}</h1>
               <p className="mt-0.5 truncate text-sm text-muted">
                 {[product.brand, product.colorLabel].filter(Boolean).join(" · ")}
               </p>
@@ -475,9 +492,9 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
           </div>
           <div className="hidden lg:block">
             {product.brand ? (
-              <p className="font-mono text-xs font-medium tracking-[0.16em] text-muted uppercase">{product.brand}</p>
+              <p className="eyebrow">{product.brand}</p>
             ) : null}
-            <h1 className="mt-2 text-4xl leading-[1.1] font-bold tracking-tight">{product.title}</h1>
+            <h1 className="mt-2 text-[40px] leading-[44px] font-semibold tracking-[-0.025em]">{product.title}</h1>
             {product.colorLabel ? <p className="mt-1.5 text-[15px] text-muted">{product.colorLabel}</p> : null}
             <Price pricePaise={product.pricePaise} mrpPaise={product.mrpPaise} size="lg" className="mt-4" />
           </div>
@@ -492,8 +509,8 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
           </p>
 
           {product.status !== "active" ? (
-            <div className="mt-5 flex gap-3 rounded-2xl border-2 border-ink bg-hot-soft p-4 text-sm" role="status">
-              <TriangleAlert className="size-5 shrink-0" aria-hidden />
+            <div className="mt-5 flex gap-3 rounded-2xl bg-hot-soft p-4 text-sm text-ink" role="status">
+              <TriangleAlert className="size-5 shrink-0 text-hot-ink" aria-hidden />
               <p>
                 {product.status === "blocked"
                   ? "This store is blocking our checks right now, so alerts may be a little late. We keep retrying."
@@ -507,10 +524,10 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
           <section className="mt-6 lg:mt-8" aria-labelledby="sizes-title">
             <div className="flex items-end justify-between gap-3">
               <div>
-                <h2 id="sizes-title" className="display text-[34px]">
+                <h2 id="sizes-title" className="text-[22px] leading-7 font-semibold tracking-[-0.02em]">
                   {allInStock ? "Sab in stock hai!" : "Which sizes?"}
                 </h2>
-                <p className="mt-1 text-sm text-muted">
+                <p className="mt-1 text-sm leading-5 text-muted">
                   {allInStock
                     ? "Every size is available right now. Set a price target below to get a price-drop alert instead."
                     : "Tap the sold-out sizes you need. We'll ping you when any of them is back."}
@@ -531,35 +548,35 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
                 <BellRing className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
                 You&apos;re already watching{" "}
                 {sizeList(product.variants.filter((v) => watching.has(v.id)).map((v) => v.sizeLabel)).replace(/^Size/, "size")}.{" "}
-                <Link href="/dashboard" className="font-semibold text-ink underline underline-offset-4">
+                <Link href="/dashboard" className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
                   Manage in your watchlist
                 </Link>
               </p>
             ) : null}
 
             {inStock.length > 0 && !allInStock ? (
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-mint/50 bg-mint-soft/60 p-3.5 pl-4">
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-mint-soft/70 p-2.5 pl-4">
                 <p className="text-sm">
                   <span className="font-bold text-mint-ink">Available now:</span>{" "}
                   {inStock.map((v) => v.sizeLabel).join(", ")}
                 </p>
                 <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="outline" size="sm">
-                  Buy now <ArrowUpRight className="size-4" aria-hidden />
+                  Buy now <ArrowUpRight aria-hidden />
                 </AnchorButton>
               </div>
             ) : null}
             {allInStock ? (
               <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="volt" size="lg" className="mt-5 w-full">
-                <ShoppingBag className="size-5" aria-hidden /> Buy on {product.store.name}
+                <ShoppingBag aria-hidden /> Buy on {product.store.name}
               </AnchorButton>
             ) : null}
           </section>
 
           {/* price target */}
-          <section className="mt-6 rounded-2xl border-2 border-ink/15 bg-card p-4" aria-labelledby="price-title">
+          <section className="surface mt-6 rounded-2xl p-4 sm:p-5" aria-labelledby="price-title">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <h3 id="price-title" className="font-bold">
+                <h3 id="price-title" className="text-[15px] font-semibold">
                   Only alert me under a price
                 </h3>
                 <p className="text-sm text-muted">Optional. Skip it and we alert on any restock.</p>
@@ -578,8 +595,8 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
                     <label htmlFor="price-target" className="sr-only">
                       Maximum price in rupees
                     </label>
-                    <div className="flex h-13 items-center rounded-xl border-2 border-ink bg-paper focus-within:bg-card">
-                      <IndianRupee className="ml-3 size-5 text-muted" aria-hidden />
+                    <div className="flex h-12 items-center rounded-xl border border-line-strong bg-card transition-[border-color,box-shadow] hover:border-ink/40 focus-within:border-ink focus-within:shadow-[0_0_0_4px_rgb(198_255_61/0.55)]">
+                      <IndianRupee className="ml-3 size-[18px] text-faint" aria-hidden />
                       <input
                         id="price-target"
                         type="number"
@@ -588,7 +605,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
                         placeholder={currentPrice ? String(Math.round((currentPrice * 0.8) / 100)) : "1999"}
                         value={priceRupees}
                         onChange={(e) => setPriceRupees(e.target.value.replace(/[^\d]/g, "").slice(0, 7))}
-                        className="h-full min-w-0 flex-1 bg-transparent px-2 text-lg font-bold tabular-nums outline-none focus:outline-none"
+                        className="h-full min-w-0 flex-1 bg-transparent px-2 text-[17px] font-semibold tabular-nums outline-none focus:outline-none"
                       />
                     </div>
                     {currentPrice ? (
@@ -596,17 +613,9 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
                         {[10, 20, 30].map((pct) => {
                           const v = Math.round((currentPrice * (1 - pct / 100)) / 100);
                           return (
-                            <button
-                              key={pct}
-                              type="button"
-                              onClick={() => setPriceRupees(String(v))}
-                              className={cn(
-                                "rounded-full border-2 px-3 py-1.5 text-sm font-semibold transition",
-                                priceRupees === String(v) ? "border-ink bg-volt" : "border-ink/15 bg-card hover:border-ink",
-                              )}
-                            >
+                            <Chip key={pct} size="sm" pressed={priceRupees === String(v)} onClick={() => setPriceRupees(String(v))}>
                               −{pct}% · {formatPaise(v * 100)}
-                            </button>
+                            </Chip>
                           );
                         })}
                       </div>
@@ -627,13 +636,13 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
           {/* desktop CTA */}
           <div className="mt-6 hidden lg:block">
             <Button variant="volt" size="xl" className="w-full" onClick={onNotify} loading={submitting} disabled={effective.length === 0}>
-              <BellRing className="size-5" aria-hidden /> {ctaLabel}
+              <BellRing aria-hidden /> {ctaLabel}
             </Button>
             <p className="mt-3 text-center text-sm text-muted">
               {user ? (
                 <>
                   Alerts go to {channelsFor(user).slice(0, 2).join(" + ")}.{" "}
-                  <Link href="/dashboard/settings" className="underline underline-offset-4">
+                  <Link href="/dashboard/settings" className="font-medium text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
                     Change
                   </Link>
                 </>
@@ -646,9 +655,9 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
       </div>
 
       {/* mobile sticky CTA */}
-      <div data-sticky-cta className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-ink bg-paper/95 px-4 pt-3 pb-safe backdrop-blur lg:hidden">
+      <div data-sticky-cta className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/90 px-5 pt-3 pb-safe shadow-[0_-8px_24px_-12px_rgb(18_18_16/0.18)] backdrop-blur-md lg:hidden">
         <Button variant="volt" size="lg" className="w-full" onClick={onNotify} loading={submitting} disabled={effective.length === 0}>
-          <BellRing className="size-5" aria-hidden /> {ctaLabel}
+          <BellRing aria-hidden /> {ctaLabel}
         </Button>
       </div>
 

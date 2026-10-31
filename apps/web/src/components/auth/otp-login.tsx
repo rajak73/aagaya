@@ -132,16 +132,16 @@ export function OtpLogin({
           }}
           noValidate
         >
-          <label htmlFor="otp-phone" className="text-sm font-semibold">
+          <label htmlFor="otp-phone" className="text-sm font-medium">
             Your WhatsApp number
           </label>
           <div
             className={cn(
-              "mt-2 flex h-15 items-center overflow-hidden rounded-2xl border-2 border-ink bg-card shadow-hard-sm transition focus-within:shadow-[3px_3px_0_0_var(--color-volt),3px_3px_0_2px_var(--color-ink)]",
-              error && "border-hot-ink",
+              "mt-2 flex h-14 items-center overflow-hidden rounded-xl border border-line-strong bg-card transition-[border-color,box-shadow] hover:border-ink/40 focus-within:border-ink focus-within:shadow-[0_0_0_4px_rgb(198_255_61/0.5)] focus-within:hover:border-ink",
+              error && "border-hot-ink hover:border-hot-ink focus-within:border-hot-ink focus-within:hover:border-hot-ink",
             )}
           >
-            <span className="flex h-full items-center gap-1.5 border-r-2 border-ink/10 bg-paper px-3.5 text-lg font-bold">
+            <span className="flex h-full items-center gap-1.5 border-r border-line bg-paper-2/60 px-3.5 text-[17px] font-semibold tabular-nums">
               <span aria-hidden>🇮🇳</span> +91
             </span>
             <input
@@ -160,18 +160,18 @@ export function OtpLogin({
               }}
               aria-invalid={error ? true : undefined}
               aria-describedby="otp-phone-help"
-              className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-lg font-semibold tracking-wide tabular-nums placeholder:font-medium placeholder:text-faint outline-none focus:outline-none"
+              className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-[17px] font-semibold tracking-wide tabular-nums placeholder:font-normal placeholder:text-faint outline-none focus:outline-none"
               data-autofocus
             />
           </div>
-          <p id="otp-phone-help" className={cn("mt-2 text-sm", error ? "font-medium text-hot-ink" : "text-muted")} role={error ? "alert" : undefined}>
-            {error ?? "We'll send a 6-digit code on WhatsApp. No password, no spam."}
+          <p id="otp-phone-help" className={cn("mt-2 text-[13px] leading-[18px]", error ? "font-medium text-hot-ink" : "text-muted")} role={error ? "alert" : undefined}>
+            {error ?? "We'll send a 6‑digit code on WhatsApp. No password, no spam."}
           </p>
           <Button type="submit" variant="volt" size="lg" className="mt-5 w-full" loading={sending} disabled={!phoneValid && local.length >= 10}>
-            <MessageCircle className="size-5" aria-hidden />
+            <MessageCircle aria-hidden />
             {submitLabel}
           </Button>
-          <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted">
+          <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-faint">
             <ShieldCheck className="size-3.5" aria-hidden /> Your number is only used for login and alerts.
           </p>
         </form>
@@ -187,7 +187,7 @@ export function OtpLogin({
             Enter the code we sent to <b className="whitespace-nowrap text-ink">{e164 ? maskPhone(e164) : ""}</b> on WhatsApp.{" "}
             <button
               type="button"
-              className="inline-flex items-center gap-1 font-semibold underline decoration-2 underline-offset-4"
+              className="inline-flex items-center gap-1 font-semibold underline decoration-ink/30 underline-offset-4 hover:decoration-ink"
               onClick={() => {
                 setStep("phone");
                 setError(null);
@@ -201,7 +201,7 @@ export function OtpLogin({
 
           <fieldset className={cn("mt-5 transition-opacity", expired && "opacity-45")} disabled={verifying || expired}>
             <legend className="sr-only">6-digit code</legend>
-            <div key={shake} className={cn("flex justify-between gap-1.5 sm:gap-2", shake > 0 && "animate-shake")}>
+            <div key={shake} className={cn("grid grid-cols-6 gap-1.5 sm:gap-2", shake > 0 && "animate-shake")}>
               {Array.from({ length: LEN }, (_, i) => {
                 const ch = code[i] ?? "";
                 const active = i === Math.min(code.length, LEN - 1);
@@ -245,9 +245,9 @@ export function OtpLogin({
                       fillFrom(0, digits);
                     }}
                     className={cn(
-                      "aspect-[4/5] w-full min-w-0 rounded-2xl border-2 bg-card text-center font-mono text-[26px] font-medium text-ink caret-ink transition sm:text-3xl",
-                      "focus:-translate-y-0.5 focus:border-ink focus:shadow-hard-sm outline-none focus:outline-none",
-                      ch ? "border-ink bg-volt-soft" : active ? "border-ink/40" : "border-ink/15",
+                      "h-14 w-full min-w-0 rounded-xl border bg-card text-center font-mono text-2xl font-medium text-ink caret-ink transition-[border-color,box-shadow,background-color] sm:h-16 sm:text-[28px]",
+                      "focus:border-ink focus:shadow-[0_0_0_4px_rgb(198_255_61/0.5)] outline-none focus:outline-none",
+                      ch ? "border-ink/70" : active ? "border-ink/40" : "border-line-strong",
                       error && !expired && "border-hot-ink",
                       expired && "border-dashed border-ink/25 bg-paper",
                     )}
@@ -257,7 +257,7 @@ export function OtpLogin({
             </div>
           </fieldset>
 
-          <p className={cn("mt-3 min-h-5 text-sm", error ? "font-medium text-hot-ink" : "text-muted")} role={error ? "alert" : "status"}>
+          <p className={cn("mt-3 min-h-5 text-[13px]", error ? "font-medium text-hot-ink" : "text-muted")} role={error ? "alert" : "status"}>
             {error ?? (verifying ? "Checking…" : "")}
           </p>
 
@@ -265,9 +265,9 @@ export function OtpLogin({
             <button
               type="button"
               onClick={() => fillFrom(0, devCode)}
-              className="mt-1 flex w-full items-center gap-2.5 rounded-xl border-2 border-dashed border-ink/30 bg-paper px-3 py-2.5 text-left text-sm transition hover:border-ink"
+              className="mt-1 flex w-full items-center gap-2.5 rounded-xl border border-dashed border-ink/25 bg-paper-2/50 px-3 py-2.5 text-left text-sm transition-colors hover:border-ink/50"
             >
-              <span className="rounded-md bg-ink px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-volt uppercase">dev mode</span>
+              <span className="shrink-0 rounded bg-ink px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-volt uppercase">dev</span>
               <span className="text-muted">
                 WhatsApp isn&apos;t connected, so here&apos;s your code: <b className="font-mono text-ink">{devCode}</b>
               </span>
@@ -298,7 +298,7 @@ export function OtpLogin({
                 ) : (
                   <button
                     type="button"
-                    className="min-h-11 px-2 font-semibold underline decoration-2 underline-offset-4 disabled:opacity-50"
+                    className="min-h-11 px-2 font-semibold underline decoration-ink/30 underline-offset-4 hover:decoration-ink disabled:opacity-50"
                     onClick={() => void requestCode()}
                     disabled={sending}
                   >

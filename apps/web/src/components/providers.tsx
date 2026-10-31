@@ -5,8 +5,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { toast, Toaster } from "sonner";
 import { SWRConfig } from "swr";
 import { fetcher, isApiError, keys } from "@/lib/api";
-import { AppConfigProvider } from "@/lib/app-config";
-import type { UserDTO } from "@/lib/contracts";
+import { AppConfigProvider, type AppConfig } from "@/lib/app-config";
+import type { UserDTO, WaitlistMeDTO } from "@/lib/contracts";
 import { takeFlashToast } from "@/lib/flash";
 
 const wideQuery = "(min-width: 1024px)";
@@ -27,22 +27,25 @@ function FlashToast() {
 
 export function Providers({
   initialUser,
-  devTools,
+  initialWaitlistEntry,
+  config,
   children,
 }: {
   initialUser: UserDTO | null;
-  devTools: boolean;
+  /** From the waitlist cookie (waitlist mode only). */
+  initialWaitlistEntry: WaitlistMeDTO | null;
+  config: AppConfig;
   children: React.ReactNode;
 }) {
   // Phones: bottom-center, in thumb reach and next to card actions (Undo). Desktop: bottom-right,
   // out of the way of forms and content in the middle of the page.
   const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(wideQuery).matches, () => false);
   return (
-    <AppConfigProvider value={{ devTools }}>
+    <AppConfigProvider value={config}>
       <SWRConfig
         value={{
           fetcher,
-          fallback: { [keys.me]: { user: initialUser } },
+          fallback: { [keys.me]: { user: initialUser }, [keys.waitlistMe]: { entry: initialWaitlistEntry } },
           // 4xx answers won't change by retrying; network blips and 5xx will.
           onErrorRetry: (err, _key, _config, revalidate, { retryCount }) => {
             if (isApiError(err) && err.status >= 400 && err.status < 500) return;
@@ -62,10 +65,10 @@ export function Providers({
           toastOptions={{
             classNames: {
               toast:
-                "!rounded-2xl !border-2 !border-ink !bg-ink !text-paper !shadow-[4px_4px_0_0_var(--color-volt)] !font-sans !gap-3 !py-3.5",
-              title: "!font-semibold !text-[15px]",
-              description: "!text-paper/75",
-              actionButton: "!bg-volt !text-ink !font-semibold !rounded-lg !h-9 !px-3 !text-sm",
+                "!rounded-2xl !border !border-ink-3 !bg-ink !text-paper !shadow-e3 !font-sans !gap-3 !py-3.5 !px-4",
+              title: "!font-semibold !text-[15px] !leading-5",
+              description: "!text-paper/70 !text-[13px] !leading-[18px]",
+              actionButton: "!bg-volt !text-ink !font-semibold !rounded-lg !h-8 !px-3 !text-[13px]",
               cancelButton: "!bg-ink-3 !text-paper !rounded-lg",
               icon: "!text-volt",
             },

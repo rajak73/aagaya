@@ -2,7 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Anton, DM_Mono, DM_Sans } from "next/font/google";
 import { unstable_rethrow } from "next/navigation";
 import { Providers } from "@/components/providers";
-import { devToolsEnabled } from "@/server/config";
+import { devToolsEnabled, launchMode, waitlistGoal } from "@/server/config";
+import { getMyWaitlistEntry } from "@/server/data";
 import { getCurrentUser } from "@/server/session";
 import "./globals.css";
 
@@ -51,12 +52,30 @@ async function safeCurrentUser() {
   }
 }
 
+/** The visitor's waitlist entry (cookie), so the header and panels know "you're #37" on first paint. */
+async function safeWaitlistEntry() {
+  if (launchMode() !== "waitlist") return null;
+  try {
+    return await getMyWaitlistEntry();
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[layout] getMyWaitlistEntry failed", err);
+    return null;
+  }
+}
+
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const user = await safeCurrentUser();
+  const [user, waitlistEntry] = await Promise.all([safeCurrentUser(), safeWaitlistEntry()]);
   return (
     <html lang="en-IN" className={`${anton.variable} ${dmSans.variable} ${dmMono.variable} h-full antialiased`}>
       <body className="flex min-h-dvh flex-col bg-paper text-ink">
-        <Providers initialUser={user} devTools={devToolsEnabled()}>{children}</Providers>
+        <Providers
+          initialUser={user}
+          initialWaitlistEntry={waitlistEntry}
+          config={{ devTools: devToolsEnabled(), launchMode: launchMode(), waitlistGoal: waitlistGoal() }}
+        >
+          {children}
+        </Providers>
       </body>
     </html>
   );

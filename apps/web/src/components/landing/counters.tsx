@@ -71,17 +71,17 @@ const ITEMS: Item[] = [
 
 export function Counters({ stats, storeCount }: { stats: PublicStatsDTO; storeCount: number }) {
   return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-3xl border-2 border-paper/20 bg-paper/20 lg:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-3xl border border-paper/10 bg-paper/10 lg:grid-cols-4">
       {ITEMS.map((it, i) => {
         const live = stats[it.key] >= COUNTER_MIN;
         const f = live ? null : it.fallback(storeCount);
         return (
-          <div key={it.key} className="flex flex-col justify-between gap-6 bg-ink p-5 sm:p-7">
-            <dt className="text-sm leading-snug text-paper/65">
+          <div key={it.key} className="flex flex-col justify-between gap-6 bg-ink p-5 sm:p-6">
+            <dt className="text-sm leading-5 text-paper/60">
               <span className="block font-semibold text-paper">{f ? f.label : it.label}</span>
               {f ? f.sub : it.sub}
             </dt>
-            <dd className={i === 2 ? "display text-[44px] text-volt sm:text-6xl" : "display text-[44px] text-paper sm:text-6xl"}>
+            <dd className={i === 2 ? "text-[36px] leading-10 font-semibold tracking-[-0.025em] text-volt tabular-nums sm:text-5xl" : "text-[36px] leading-10 font-semibold tracking-[-0.025em] text-paper tabular-nums sm:text-5xl"}>
               {f ? f.value : <CountUp value={stats[it.key]} />}
             </dd>
           </div>

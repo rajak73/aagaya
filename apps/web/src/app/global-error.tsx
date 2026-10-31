@@ -19,8 +19,9 @@ export default function GlobalError({ retry }: { error: unknown; retry: () => vo
       >
         <title>Something went wrong · AaGaya</title>
         <div>
-          <p style={{ fontSize: 56, fontWeight: 900, letterSpacing: "-0.02em", margin: 0, textTransform: "uppercase" }}>Aa gaya… error</p>
-          <p style={{ fontSize: 18, opacity: 0.7, maxWidth: 420, margin: "12px auto 28px" }}>
+          <p style={{ fontSize: 13, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: "#5d5b53", margin: 0 }}>Something went wrong</p>
+          <p style={{ fontSize: 40, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.05, margin: "10px 0 0" }}>Kuch toh gadbad hai</p>
+          <p style={{ fontSize: 17, lineHeight: 1.55, color: "#5d5b53", maxWidth: 400, margin: "12px auto 28px" }}>
             AaGaya hit a snag loading. Your watches are safe — give it another go.
           </p>
           <button
@@ -28,13 +29,14 @@ export default function GlobalError({ retry }: { error: unknown; retry: () => vo
             onClick={() => retry()}
             style={{
               font: "inherit",
-              fontWeight: 700,
+              fontWeight: 600,
               fontSize: 16,
-              padding: "14px 24px",
-              borderRadius: 16,
+              height: 48,
+              padding: "0 24px",
+              borderRadius: 12,
               border: "2px solid #121210",
               background: "#c6ff3d",
-              boxShadow: "4px 4px 0 0 #121210",
+              boxShadow: "0 3px 0 0 #121210",
               cursor: "pointer",
             }}
           >

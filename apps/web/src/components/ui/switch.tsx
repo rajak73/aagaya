@@ -29,8 +29,8 @@ export function Switch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border-2 border-ink p-0.5 transition-colors duration-200 disabled:opacity-50",
-        checked ? "bg-volt" : "bg-paper-2",
+        "relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-[3px] transition-colors duration-200 disabled:opacity-45",
+        checked ? "bg-ink" : "bg-[#aaa38f] hover:bg-[#9a9380]",
         className,
       )}
     >
@@ -38,8 +38,8 @@ export function Switch({
         layout
         transition={{ type: "spring", stiffness: 600, damping: 34 }}
         className={cn(
-          "block size-6 rounded-full border-2 border-ink bg-card shadow-hard-sm",
-          checked ? "ml-auto" : "ml-0",
+          "block size-[22px] rounded-full shadow-[0_1px_2px_rgb(18_18_16/0.25)]",
+          checked ? "ml-auto bg-volt" : "ml-0 bg-card",
         )}
       />
     </button>

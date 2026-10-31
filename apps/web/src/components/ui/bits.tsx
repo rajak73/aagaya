@@ -1,6 +1,10 @@
+import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/** Rotated sticker label with a hard shadow — the brand's signature "tag". */
+/**
+ * Rotated sticker label: the brand's signature "tag". At most one per page, on hero or
+ * celebration moments (docs/design/system.md).
+ */
 export function Sticker({
   children,
   className,
@@ -23,7 +27,7 @@ export function Sticker({
     <span
       style={{ rotate: `${rotate}deg` }}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-lg border-2 px-2.5 py-1 text-xs font-bold tracking-wide uppercase shadow-hard-sm",
+        "inline-flex items-center gap-1.5 rounded-md border-2 px-2 py-0.5 text-xs font-bold tracking-wide uppercase shadow-hard-sm",
         tones[tone],
         className,
       )}
@@ -33,13 +37,21 @@ export function Sticker({
   );
 }
 
-/** A pulsing "live" dot (restock pulse). */
-export function LiveDot({ className, tone = "volt" }: { className?: string; tone?: "volt" | "mint" | "hot" }) {
+/** A "live" dot. `pulse` adds the restock ring: use it on one dot per view at most. */
+export function LiveDot({
+  className,
+  tone = "volt",
+  pulse = false,
+}: {
+  className?: string;
+  tone?: "volt" | "mint" | "hot";
+  pulse?: boolean;
+}) {
   const color = tone === "volt" ? "bg-volt" : tone === "mint" ? "bg-mint" : "bg-hot";
   return (
-    <span className={cn("relative inline-flex size-2.5", className)} aria-hidden>
-      <span className={cn("absolute inset-0 rounded-full animate-pulse-ring", color)} />
-      <span className={cn("relative inline-flex size-2.5 rounded-full ring-2 ring-ink/80", color)} />
+    <span className={cn("relative inline-flex size-2 shrink-0", className)} aria-hidden>
+      {pulse ? <span className={cn("absolute inset-0 rounded-full animate-pulse-ring", color)} /> : null}
+      <span className={cn("relative inline-flex size-2 rounded-full", color, tone === "volt" && "ring-1 ring-ink/40")} />
     </span>
   );
 }
@@ -48,17 +60,82 @@ export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cn("skeleton", className)} />;
 }
 
+/** Section label (eyebrow): one per section, above the title. */
 export function SectionLabel({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <p className={cn("font-mono text-[11px] font-medium tracking-[0.18em] text-muted uppercase", className)}>{children}</p>
-  );
+  return <p className={cn("eyebrow", className)}>{children}</p>;
 }
 
 export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div {...rest} className={cn("rounded-3xl border-2 border-ink bg-card shadow-hard", className)}>
+    <div {...rest} className={cn("surface rounded-2xl", className)}>
       {children}
     </div>
+  );
+}
+
+const BADGE_TONES = {
+  neutral: "bg-paper-2 text-ink",
+  ink: "bg-ink text-paper",
+  volt: "bg-volt text-ink",
+  mint: "bg-mint-soft text-mint-ink",
+  hot: "bg-hot-soft text-hot-ink",
+  outline: "border border-line-strong text-muted",
+} as const;
+
+/** Small status label. No borders (except `outline`), no rotation. */
+export function Badge({
+  children,
+  tone = "neutral",
+  className,
+}: {
+  children: React.ReactNode;
+  tone?: keyof typeof BADGE_TONES;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex h-[22px] items-center gap-1 rounded-md px-2 text-xs font-semibold whitespace-nowrap [&_svg]:size-3.5",
+        BADGE_TONES[tone],
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Toggle chip (filters, survey answers). Pressed = ink border + volt fill + check. */
+export function Chip({
+  pressed,
+  onClick,
+  children,
+  className,
+  disabled,
+  size = "md",
+  ...rest
+}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick"> & {
+  pressed: boolean;
+  onClick: () => void;
+  size?: "sm" | "md";
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      disabled={disabled}
+      {...rest}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:opacity-50",
+        size === "md" ? "h-10 px-4 text-[14px]" : "h-9 px-3 text-[13px]",
+        pressed ? "border-ink bg-volt pl-3 text-ink" : "border-line-strong bg-card text-ink hover:border-ink/40",
+        className,
+      )}
+    >
+      {pressed ? <Check className="size-4" strokeWidth={2.75} aria-hidden /> : null}
+      {children}
+    </button>
   );
 }
 

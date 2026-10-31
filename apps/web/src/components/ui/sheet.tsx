@@ -89,7 +89,7 @@ export function Sheet({
       {open ? (
         <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-6" key="sheet">
           <motion.div
-            className="absolute inset-0 bg-ink/55 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-ink/45 backdrop-blur-[3px]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -108,20 +108,20 @@ export function Sheet({
             exit={{ y: "100%", opacity: 0 }}
             transition={{ type: "spring", damping: 30, stiffness: 340 }}
             className={cn(
-              "relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] border-2 border-b-0 border-ink bg-card pb-safe outline-none sm:max-w-md sm:rounded-[28px] sm:border-b-2 sm:shadow-hard-lg",
+              "relative z-10 max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card pb-safe shadow-e3 outline-none sm:max-w-md sm:rounded-3xl",
               side === "right" && "sm:ml-auto sm:h-[calc(100dvh-3rem)] sm:max-h-none",
               className,
             )}
           >
-            <div className="sticky top-0 z-10 bg-card/95 px-5 pt-3 pb-2 backdrop-blur sm:px-6 sm:pt-5">
-              <div className="mx-auto mb-3 h-1.5 w-11 rounded-full bg-line sm:hidden" aria-hidden />
+            <div className="sticky top-0 z-10 bg-card/95 px-5 pt-2.5 pb-3 backdrop-blur sm:px-6 sm:pt-6">
+              <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-line-strong sm:hidden" aria-hidden />
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <h2 id={titleId} className="display text-[28px] leading-none">
+                  <h2 id={titleId} className="text-xl leading-7 font-semibold tracking-[-0.015em]">
                     {title}
                   </h2>
                   {description ? (
-                    <p id={descId} className="mt-1.5 text-sm text-muted">
+                    <p id={descId} className="mt-1 text-sm text-muted">
                       {description}
                     </p>
                   ) : null}
@@ -131,7 +131,7 @@ export function Sheet({
                     type="button"
                     data-close
                     onClick={onClose}
-                    className="-mr-1 grid size-10 shrink-0 place-items-center rounded-full border-2 border-ink/10 text-ink transition hover:border-ink hover:bg-paper"
+                    className="-mt-1 -mr-2 grid size-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-paper-2 hover:text-ink"
                     aria-label="Close"
                   >
                     <X className="size-5" aria-hidden />
@@ -139,7 +139,7 @@ export function Sheet({
                 ) : null}
               </div>
             </div>
-            <div className="px-5 pt-2 pb-4 sm:px-6 sm:pb-6">{children}</div>
+            <div className="px-5 pt-1 pb-5 sm:px-6 sm:pb-6">{children}</div>
           </motion.div>
         </div>
       ) : null}

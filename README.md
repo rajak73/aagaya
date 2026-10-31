@@ -40,6 +40,30 @@ never switch on in production.
 4. Within seconds the alert appears in http://localhost:3000/dev/outbox (and as a real browser
    push notification if you enabled push in settings).
 
+## Pre-launch: waitlist mode (default)
+
+`LAUNCH_MODE=waitlist` turns the site into a waitlist for validating demand. The goal is the
+"Founding 100" (`WAITLIST_GOAL`), with referrals ("each friend moves you up 5 spots") and a
+3-question survey. Results and a validation scorecard are on **`/admin/waitlist`**, which also
+has CSV export and invites. The plan for getting the first 100 sign-ups is in
+[`docs/launch/waitlist-playbook.md`](docs/launch/waitlist-playbook.md).
+
+While in waitlist mode:
+
+- **Real stores:** only admins can track them. Everyone else who pastes a link gets "We're not
+  live yet", with the link prefilled into the join form.
+- **Demo store:** fully usable by everyone. With no WhatsApp configured, visitors try it as a
+  **guest** (no OTP; alerts go to the in-app inbox and browser push only). Idle guest accounts are
+  deleted after 7 days.
+- **Founder login:** with no WhatsApp configured, OTP codes for `ADMIN_PHONES` are written to the
+  **worker log** ("admin login code for …"). Nobody else's code is ever logged in production.
+- **Legal pages:** `/privacy` and `/terms`. Before going public, fill in the company details in
+  `apps/web/src/lib/legal.ts` (entity name, grievance officer, contact email, address) and have
+  a lawyer review both pages.
+
+Launch day: configure WhatsApp, set `LAUNCH_MODE=open`, and invite the Founding 100 from
+`/admin/waitlist`.
+
 ## How it works
 
 ```

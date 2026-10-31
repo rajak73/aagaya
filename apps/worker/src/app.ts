@@ -157,7 +157,7 @@ export async function startWorker(opts: StartWorkerOptions): Promise<RunningWork
   const otpLog = log.child("otp");
   const whatsappClient = config.whatsapp ? new WhatsAppClient(config.whatsapp) : null;
   consume<OtpJobData>(QUEUES.otp, { concurrency: 5 }, (job) =>
-    runOtp({ whatsapp: whatsappClient, production: config.production, log: otpLog }, job),
+    runOtp({ whatsapp: whatsappClient, production: config.production, adminPhones: config.adminPhones, log: otpLog }, job),
   );
 
   const emailVerifyLog = log.child("email-verify");

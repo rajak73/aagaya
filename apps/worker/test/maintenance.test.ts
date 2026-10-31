@@ -1,8 +1,8 @@
 import { Worker } from "bullmq";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq, notifications, otpCodes, products, sessions, stockEvents, telegramLinkTokens, watches, type DbHandle } from "@aagaya/db";
+import { eq, notifications, otpCodes, products, sessions, stockEvents, telegramLinkTokens, users, watches, type DbHandle } from "@aagaya/db";
 import { JOB_OPTIONS, jobIds } from "@aagaya/shared";
-import { runHousekeeping, runReconcile, runRecoverySweep } from "../src/jobs/maintenance";
+import { GUEST_IDLE_MS, runHousekeeping, runReconcile, runRecoverySweep } from "../src/jobs/maintenance";
 import { Queues } from "../src/queues";
 import {
   FakeStore,
@@ -43,6 +43,22 @@ const at = (offsetMs: number) => new Date(Date.now() + offsetMs);
 const HOUR = 3_600_000;
 
 describe("housekeeping", () => {
+  it("deletes idle guest accounts only", async () => {
+    const old = at(-GUEST_IDLE_MS - HOUR);
+    const [idle, active, fresh, member] = await h.db
+      .insert(users)
+      .values([{ createdAt: old }, { createdAt: old }, {}, { phone: "+919000000009", createdAt: old }])
+      .returning();
+    await h.db.insert(sessions).values([
+      { id: "idle", userId: idle!.id, expiresAt: at(HOUR), lastSeenAt: old },
+      { id: "active", userId: active!.id, expiresAt: at(HOUR), lastSeenAt: at(-HOUR) },
+    ]);
+    expect((await runHousekeeping(h.db, memoryLogger())).guestUsers).toBe(1);
+    const left = (await h.db.select({ id: users.id }).from(users)).map((u) => u.id).sort();
+    expect(left).toEqual([active!.id, fresh!.id, member!.id].sort());
+  });
+
+
   it("deletes expired sessions, link tokens and day-old OTP codes, and nothing else", async () => {
     const userId = await createUser(h.db);
     await h.db.insert(otpCodes).values([
@@ -59,7 +75,7 @@ describe("housekeeping", () => {
       { token: "fresh", userId, expiresAt: at(HOUR) },
     ]);
 
-    expect(await runHousekeeping(h.db, memoryLogger())).toEqual({ otpCodes: 1, sessions: 1, telegramLinkTokens: 1 });
+    expect(await runHousekeeping(h.db, memoryLogger())).toEqual({ otpCodes: 1, sessions: 1, telegramLinkTokens: 1, guestUsers: 0 });
     expect((await h.db.select().from(otpCodes)).map((o) => o.codeHash).sort()).toEqual(["b", "c"]);
     expect((await h.db.select().from(sessions)).map((s) => s.id)).toEqual(["live"]);
     expect((await h.db.select().from(telegramLinkTokens)).map((t) => t.token)).toEqual(["fresh"]);

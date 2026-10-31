@@ -383,6 +383,20 @@ describe("GET/PATCH /api/waitlist/me", () => {
     expect(r.json.entry).toMatchObject({ name: null, hasEmail: false, stores: [], surveyDone: false });
     expect((await me(cookie)).entry).toEqual(r.json.entry);
   });
+
+  it("replaces the wanted link (not-live page after joining); junk keeps it, null clears it", async () => {
+    const { cookie } = await join({ phone: nextPhone(), wantedUrl: "https://www.myntra.com/123/buy" });
+    let r = await patchMe({ wantedUrl: "dekh ye https://www.ajio.com/x/p/469581234_black" }, cookie);
+    expect(r.res.status).toBe(200);
+    expect(await rows()).toMatchObject([{ wantedUrl: "https://www.ajio.com/x/p/469581234_black", wantedDomain: "ajio.com" }]);
+
+    r = await patchMe({ wantedUrl: "no link here" }, cookie);
+    expect(r.res.status).toBe(200);
+    expect(await rows()).toMatchObject([{ wantedDomain: "ajio.com" }]);
+
+    r = await patchMe({ wantedUrl: null }, cookie);
+    expect(await rows()).toMatchObject([{ wantedUrl: null, wantedDomain: null }]);
+  });
 });
 
 describe("GET /api/waitlist/stats", () => {

@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Clock3, Link2 } from "lucide-react";
+import { ArrowRight, Check, Clock3, Link2 } from "lucide-react";
+import { api } from "@/lib/api";
 import { SectionLabel } from "@/components/ui/bits";
 import { hostOf } from "@/lib/copy";
 import { useWaitlistMe } from "@/lib/waitlist";
@@ -14,6 +16,17 @@ import { WaitlistPanel } from "./waitlist-panel";
 export function WaitlistOnlyView({ url }: { url: string }) {
   const { entry } = useWaitlistMe();
   const host = hostOf(url);
+  // Already on the list: attach this link to their spot (once), so it's the one we track at launch.
+  const [saved, setSaved] = useState(false);
+  const attached = useRef(false);
+  useEffect(() => {
+    if (!entry || !host || attached.current) return;
+    attached.current = true;
+    api.updateWaitlistMe({ wantedUrl: url }).then(
+      () => setSaved(true),
+      () => {}, // non-essential; they can paste it again later
+    );
+  }, [entry, host, url]);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 pt-8 pb-16 sm:px-6 sm:pt-14 sm:pb-24 lg:px-8">
@@ -27,7 +40,7 @@ export function WaitlistOnlyView({ url }: { url: string }) {
           </h1>
           <p className="mt-4 max-w-[30em] text-[17px] leading-[26px] text-muted">
             {entry
-              ? "You're already on the list. The day we launch, we'll WhatsApp you — tracking this link will take ten seconds."
+              ? "You're already on the list, and we've saved this link to your spot. The day we launch, we'll WhatsApp you and start tracking it."
               : "Tracking real stores opens at launch. Join the waitlist and we'll track this for you on day one — your link is already in the form."}
           </p>
 
@@ -42,7 +55,15 @@ export function WaitlistOnlyView({ url }: { url: string }) {
               </span>
             </span>
             <span className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md bg-paper-2 px-2 text-xs font-semibold text-ink">
-              <Clock3 className="size-3.5" aria-hidden /> At launch
+              {saved ? (
+                <>
+                  <Check className="size-3.5" aria-hidden /> Saved
+                </>
+              ) : (
+                <>
+                  <Clock3 className="size-3.5" aria-hidden /> At launch
+                </>
+              )}
             </span>
           </div>
 

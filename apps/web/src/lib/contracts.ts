@@ -19,6 +19,8 @@
  *   POST   /api/auth/otp/request            OtpRequestBody -> OtpRequestResponse
  *   POST   /api/auth/otp/verify             OtpVerifyBody -> { user: UserDTO }            sets the session cookie
  *   POST   /api/auth/logout                 -> { ok: true }
+ *   POST   /api/auth/guest                  -> { user: UserDTO }                          guest session, demo store only (no OTP)
+ *   DELETE /api/me                  [auth]  -> { ok: true }                               deletes the account and all its data
  *   GET    /api/me                          -> { user: UserDTO | null }                   never 401
  *   PATCH  /api/me                  [auth]  UpdateMeBody -> UpdateMeResponse             changing email clears verification
  *                                                                                         and emails a confirmation link
@@ -59,6 +61,10 @@
  *   POST   /api/waitlist                    JoinWaitlistBody -> JoinWaitlistResponse      sets the WAITLIST_COOKIE
  *   GET    /api/waitlist/me                 -> { entry: WaitlistMeDTO | null }            from the cookie
  *   PATCH  /api/waitlist/me                 WaitlistSurveyBody -> { entry: WaitlistMeDTO } cookie required (401)
+ *   DELETE /api/waitlist/me                 -> { ok: true }                               leave the waitlist; clears the cookie
+ *   GET    /api/waitlist/claim?k=<token>    302 -> /waitlist                              the entry's private link: sets the cookie
+ *   (A successful POST /api/auth/otp/verify also sets the waitlist cookie when that phone is on the waitlist,
+ *    so "already on the list" on a new device can be recovered by logging in.)
  *   GET    /api/admin/waitlist      [admin] -> AdminWaitlistDTO
  *   GET    /api/admin/waitlist/export [admin] -> text/csv (all entries)
  *   POST   /api/admin/waitlist/:id/invite [admin] -> { ok: true }                         marks invitedAt
@@ -161,7 +167,10 @@ export interface ProductPageDTO {
 
 export interface UserDTO {
   id: string;
+  /** null for guest accounts. */
   phone: string | null;
+  /** Guest session from POST /api/auth/guest: can only watch demo-store products; in-app + push only. */
+  isGuest: boolean;
   name: string | null;
   email: string | null;
   /** Email alerts are only sent to a confirmed address. */
@@ -218,6 +227,11 @@ export interface PublicStatsDTO {
 
 /** true = really delivered by that provider; false = messages land in the dev outbox only. */
 export interface ChannelStatusDTO {
+  /**
+   * Login codes can actually be delivered (WhatsApp configured, or dev tools on). When false (pre-launch
+   * production), offer the guest demo instead of OTP; admins read their code from the server log.
+   */
+  otp: boolean;
   whatsapp: boolean;
   telegram: boolean;
   email: boolean;
@@ -328,6 +342,12 @@ export interface WaitlistMeDTO {
   /** `${APP_URL}/?ref=<code>` */
   referralUrl: string;
   referralCount: number;
+  /** Rank by join order alone; `basePosition - position` is how far referrals actually moved you. */
+  basePosition: number;
+  /** Secret link that restores this entry on any device (`/api/waitlist/claim?k=…`). Show it only to the owner. */
+  privateUrl: string;
+  /** The link they're waiting for, if any. */
+  wantedUrl: string | null;
   name: string | null;
   hasEmail: boolean;
   stores: string[];

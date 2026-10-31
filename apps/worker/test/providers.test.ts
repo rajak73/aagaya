@@ -262,26 +262,37 @@ describe("email confirmation (email-verify queue)", () => {
 
 describe("OTP", () => {
   const job = (age = 0) => ({ data: { phone: "+919876543210", code: "123456" }, timestamp: Date.now() - age });
+  const NO_ADMINS = new Set<string>();
+
+  it("in production without WhatsApp, logs only admins' codes (pre-launch founder login)", async () => {
+    const log = memoryLogger();
+    const admins = new Set(["+919876543210"]);
+    expect(await runOtp({ whatsapp: null, production: true, adminPhones: admins, log }, job())).toBe("logged");
+    expect(log.lines.some((l) => l.includes("admin login code") && l.includes("123456"))).toBe(true);
+    const other = { data: { phone: "+919800000000", code: "654321" }, timestamp: Date.now() };
+    expect(await runOtp({ whatsapp: null, production: true, adminPhones: admins, log }, other)).toBe("undeliverable");
+    expect(log.lines.join("\n")).not.toContain("654321");
+  });
 
   it("logs the code in dev when WhatsApp isn't configured", async () => {
     const log = memoryLogger();
-    expect(await runOtp({ whatsapp: null, production: false, log }, job())).toBe("logged");
+    expect(await runOtp({ whatsapp: null, production: false, adminPhones: NO_ADMINS, log }, job())).toBe("logged");
     expect(log.lines.some((l) => l.includes("OTP for +919876543210: 123456"))).toBe(true);
   });
 
   it("never logs the code in production", async () => {
     const log = memoryLogger();
-    expect(await runOtp({ whatsapp: null, production: true, log }, job())).toBe("undeliverable");
+    expect(await runOtp({ whatsapp: null, production: true, adminPhones: NO_ADMINS, log }, job())).toBe("undeliverable");
     expect(log.lines.join("\n")).not.toContain("123456");
   });
 
   it("drops codes that expired while queued", async () => {
-    expect(await runOtp({ whatsapp: null, production: false, log: memoryLogger() }, job(10 * 60_000))).toBe("expired");
+    expect(await runOtp({ whatsapp: null, production: false, adminPhones: NO_ADMINS, log: memoryLogger() }, job(10 * 60_000))).toBe("expired");
   });
 
   it("sends the authentication template with the code in body and copy-code button", async () => {
     const m = mockFetch({ status: 200, body: { messages: [{ id: "wamid.OTP" }] } });
-    const res = await runOtp({ whatsapp: new WhatsAppClient(waCfg, m.fn), production: true, log: memoryLogger() }, job());
+    const res = await runOtp({ whatsapp: new WhatsAppClient(waCfg, m.fn), production: true, adminPhones: NO_ADMINS, log: memoryLogger() }, job());
     expect(res).toBe("sent");
     expect(m.calls[0]!.body.template).toEqual({
       name: "login_otp",
@@ -296,10 +307,10 @@ describe("OTP", () => {
   it("permanent WhatsApp errors are unrecoverable; transient ones are retried", async () => {
     const perm = mockFetch(graphError(400, 131030, "Recipient phone number not in allowed list"));
     await expect(
-      runOtp({ whatsapp: new WhatsAppClient(waCfg, perm.fn), production: true, log: memoryLogger() }, job()),
+      runOtp({ whatsapp: new WhatsAppClient(waCfg, perm.fn), production: true, adminPhones: NO_ADMINS, log: memoryLogger() }, job()),
     ).rejects.toBeInstanceOf(UnrecoverableError);
     const temp = mockFetch({ status: 503 });
-    const err = await failure(runOtp({ whatsapp: new WhatsAppClient(waCfg, temp.fn), production: true, log: memoryLogger() }, job()));
+    const err = await failure(runOtp({ whatsapp: new WhatsAppClient(waCfg, temp.fn), production: true, adminPhones: NO_ADMINS, log: memoryLogger() }, job()));
     expect(err.permanent).toBe(false);
   });
 });

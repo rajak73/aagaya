@@ -71,6 +71,7 @@ export const TEST_LINK_SECRET = "test-link-secret-test-link-secret-0000";
 
 export const testConfig = (over: Partial<WorkerConfig> = {}): WorkerConfig => ({
   production: false,
+  adminPhones: new Set<string>(),
   appUrl: "http://localhost:3000",
   linkSecret: TEST_LINK_SECRET,
   demoStoreBaseUrl: "http://localhost:3000",

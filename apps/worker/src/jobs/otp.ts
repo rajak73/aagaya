@@ -4,9 +4,11 @@ import { ProviderError } from "../providers/types";
 import type { WhatsAppClient } from "../providers/whatsapp";
 
 export interface OtpDeps {
-  /** Null when WhatsApp isn't configured: the code is logged instead (dev only). */
+  /** Null when WhatsApp isn't configured: the code is logged instead (dev, or admins in production). */
   whatsapp: WhatsAppClient | null;
   production: boolean;
+  /** ADMIN_PHONES (E.164). Pre-launch there is no WhatsApp, so admins read their code from this log. */
+  adminPhones: ReadonlySet<string>;
   log: Logger;
 }
 
@@ -29,6 +31,10 @@ export async function runOtp(deps: OtpDeps, job: { data: OtpJobData; timestamp: 
 
   if (!deps.whatsapp) {
     if (deps.production) {
+      if (deps.adminPhones.has(phone)) {
+        log.warn(`admin login code for ${maskPhone(phone)}: ${code} (WhatsApp isn't configured, so it is only in this log)`);
+        return "logged";
+      }
       log.error(`OTP for ${maskPhone(phone)} not delivered: WhatsApp is not configured`);
       return "undeliverable";
     }

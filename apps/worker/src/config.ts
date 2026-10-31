@@ -1,4 +1,4 @@
-import { channelConfig, type Env } from "@aagaya/shared";
+import { channelConfig, normalizeIndianPhone, type Env } from "@aagaya/shared";
 
 export interface WhatsAppConfig {
   token: string;
@@ -27,6 +27,8 @@ export interface WebPushConfig {
 /** Everything the worker needs from the environment, resolved once at boot. A null channel = dev outbox (off in production). */
 export interface WorkerConfig {
   production: boolean;
+  /** ADMIN_PHONES normalised to E.164. */
+  adminPhones: ReadonlySet<string>;
   /** No trailing slash. */
   appUrl: string;
   /** Signs /r/n tracking links. SESSION_SECRET, shared with the web app, which verifies them. */
@@ -43,6 +45,7 @@ export function workerConfigFromEnv(env: Env): WorkerConfig {
   const live = channelConfig(env);
   return {
     production: env.NODE_ENV === "production",
+    adminPhones: new Set(env.ADMIN_PHONES.map((p) => normalizeIndianPhone(p) ?? p)),
     appUrl: env.APP_URL.replace(/\/+$/, ""),
     linkSecret: env.SESSION_SECRET,
     demoStoreBaseUrl: env.DEMO_STORE_BASE_URL,

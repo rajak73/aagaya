@@ -2,6 +2,7 @@ import {
   and,
   gt,
   inArray,
+  isNull,
   lt,
   ne,
   notifications,
@@ -11,6 +12,8 @@ import {
   stockEvents,
   telegramLinkTokens,
   eq,
+  sql,
+  users,
   type Database,
 } from "@aagaya/db";
 import { ALERTING_EVENT_TYPES, type Logger } from "@aagaya/shared";
@@ -35,9 +38,13 @@ async function deleteInChunks(run: () => Promise<number>): Promise<number> {
   }
 }
 
+/** Guest (demo-only, phone-less) accounts with no session activity for this long are deleted. */
+export const GUEST_IDLE_MS = 7 * 24 * 3600_000;
+
 /**
- * Hourly cleanup of short-lived auth rows.
+ * Hourly cleanup of short-lived auth rows and idle guest accounts.
  * OTP rows are kept for a day after expiry so the web app can still rate-limit code requests per phone.
+ * Deleting a guest cascades to its demo watches; the reconcile job fixes the watcher counts.
  */
 export async function runHousekeeping(db: Database, log: Logger) {
   const now = new Date();
@@ -62,7 +69,22 @@ export async function runHousekeeping(db: Database, log: Logger) {
         .returning({ token: telegramLinkTokens.token })
     ).length;
   });
-  const result = { otpCodes: otp, sessions: sess, telegramLinkTokens: tokens };
+  const guests = await deleteInChunks(async () => {
+    const idleSince = ago(GUEST_IDLE_MS);
+    const ids = db
+      .select({ id: users.id })
+      .from(users)
+      .where(
+        and(
+          isNull(users.phone),
+          lt(users.createdAt, idleSince),
+          sql`NOT EXISTS (SELECT 1 FROM ${sessions} s WHERE s.user_id = ${users.id} AND s.last_seen_at > ${idleSince.toISOString()}::timestamptz)`,
+        ),
+      )
+      .limit(CHUNK);
+    return (await db.delete(users).where(inArray(users.id, ids)).returning({ id: users.id })).length;
+  });
+  const result = { otpCodes: otp, sessions: sess, telegramLinkTokens: tokens, guestUsers: guests };
   log.info("housekeeping done", result);
   return result;
 }

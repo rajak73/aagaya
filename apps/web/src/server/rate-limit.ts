@@ -28,6 +28,12 @@ export const LIMITS = {
   emailVerifyUser: { name: "email-verify-user", max: 3, windowSec: 3600 },
   /** Every OTP we send costs money (WhatsApp template); a hard ceiling against SMS-pumping fraud. */
   otpGlobal: { name: "otp-global", max: 300, windowSec: 60 },
+  /** Waitlist sign-up attempts (incl. re-joins) per client. */
+  waitlistJoinIp: { name: "waitlist-join-ip", max: 10, windowSec: 3600 },
+  /** Ceiling on sign-ups across everyone: a scripted flood of fake numbers would ruin the validation data. */
+  waitlistJoinGlobal: { name: "waitlist-join-global", max: 200, windowSec: 60 },
+  /** Survey / profile edits per waitlist entry. */
+  waitlistUpdateEntry: { name: "waitlist-update-entry", max: 30, windowSec: 3600 },
 } satisfies Record<string, Limit>;
 
 export interface LimitHit {

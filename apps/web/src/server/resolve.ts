@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import {
   extractUrls,
   fetchProduct,
+  parseProductUrl,
   resolveProductUrl,
   StoreFetchError,
   type FetchContext,
@@ -24,7 +25,14 @@ import {
 } from "@aagaya/db";
 import { createLogger, getEnv, PRODUCT_FRESHNESS_SEC } from "@aagaya/shared";
 import type { ApiErrorCode, ProductDTO } from "@/lib/contracts";
-import { catalogStoreFor, catalogStoreNameForUrl, demandDomain, isCatalogListing, isGenericShortlink } from "./catalog";
+import {
+  catalogStoreFor,
+  catalogStoreNameForUrl,
+  DEMO_STORE_NAME,
+  demandDomain,
+  isCatalogListing,
+  isGenericShortlink,
+} from "./catalog";
 import { AppError } from "./errors";
 import { loadProductDTO } from "./products";
 import { enqueueFanouts } from "./queues";
@@ -146,6 +154,37 @@ async function rejectUnsupported(input: string, parsed: ParsedProductUrl | null,
   throw new AppError("UNSUPPORTED_STORE");
 }
 
+const NOT_A_DEMO_PRODUCT = "That's an AaGaya Demo Store page, not a product — open the product and copy its link";
+const UNSUPPORTED_WHILE_WAITLIST =
+  "We don't support that store yet. Join the waitlist and tell us — the most-requested stores get added first";
+
+/**
+ * Waitlist mode, non-admin: only demo-store listings get through. Decided from the pasted text
+ * alone (no short-link expansion, no fetch). Text without a link stays INVALID_URL and a demo page
+ * that isn't a product gets the usual pointer; any other store is WAITLIST_ONLY (unsupported ones
+ * still count as demand).
+ */
+async function assertDemoListing(input: string, ctx: FetchContext, visitor: string | undefined): Promise<void> {
+  const parsed = parseProductUrl(input, ctx);
+  if (parsed?.adapter === "demo") return;
+  if (parsed) {
+    if (catalogStoreFor(parsed)) throw new AppError("WAITLIST_ONLY");
+    const domain = demandDomain(parsed.domain);
+    if (domain) await recordStoreDemand(domain, visitor);
+    throw new AppError("WAITLIST_ONLY", UNSUPPORTED_WHILE_WAITLIST);
+  }
+  const urls = extractUrls(input);
+  if (!urls.length) throw new AppError("INVALID_URL");
+  if (urls.some((u) => catalogStoreNameForUrl(u) === DEMO_STORE_NAME)) throw new AppError("INVALID_URL", NOT_A_DEMO_PRODUCT);
+  const unsupported = urls.find((u) => !catalogStoreNameForUrl(u) && !isGenericShortlink(u));
+  if (unsupported) {
+    const domain = demandDomain(unsupported.hostname);
+    if (domain) await recordStoreDemand(domain, visitor);
+    throw new AppError("WAITLIST_ONLY", UNSUPPORTED_WHILE_WAITLIST);
+  }
+  throw new AppError("WAITLIST_ONLY");
+}
+
 async function findListing(db: Database, storeId: number, externalId: string): Promise<Product | null> {
   const [row] = await db
     .select()
@@ -175,6 +214,11 @@ const isFresh = (p: Product | null): p is Product =>
   !!p?.lastSuccessAt && Date.now() - p.lastSuccessAt.getTime() < PRODUCT_FRESHNESS_SEC * 1000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export interface ResolveOptions {
+  visitor?: string;
+  demoOnly?: boolean;
+}
 
 export interface ResolverDeps {
   db: Database;
@@ -258,11 +302,14 @@ export function createResolver(deps: ResolverDeps) {
 
   /**
    * POST /api/products/resolve: pasted text -> ProductDTO, fetching the store at most once.
-   * `visitor` (the client's rate-limit key) dedupes unsupported-store demand.
+   * `visitor` (the client's rate-limit key) dedupes unsupported-store demand. `demoOnly` (waitlist
+   * mode, non-admin) refuses every store but the demo with WAITLIST_ONLY before any network I/O.
    */
-  return async function resolve(input: string, opts: { visitor?: string } = {}): Promise<ProductDTO> {
+  return async function resolve(input: string, opts: ResolveOptions = {}): Promise<ProductDTO> {
     const { db } = deps;
+    if (opts.demoOnly) await assertDemoListing(input, fetchCtx(), opts.visitor);
     const parsed = await parseInput(input, fetchCtx());
+    if (opts.demoOnly && parsed?.adapter !== "demo") throw new AppError("WAITLIST_ONLY");
     if (!parsed || !isCatalogListing(parsed)) return rejectUnsupported(input, parsed, opts.visitor);
 
     const store = await storeFor(db, parsed);
@@ -301,7 +348,7 @@ export function createResolver(deps: ResolverDeps) {
 let processResolver: ReturnType<typeof createResolver> | undefined;
 
 /** The process-wide resolver (one single-flight map per process). */
-export function resolveProduct(input: string, opts: { visitor?: string } = {}): Promise<ProductDTO> {
+export function resolveProduct(input: string, opts: ResolveOptions = {}): Promise<ProductDTO> {
   processResolver ??= createResolver({ db: getDb() });
   return processResolver(input, opts);
 }

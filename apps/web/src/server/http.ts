@@ -69,8 +69,15 @@ function assertSameOriginJson(req: NextRequest) {
   }
 }
 
-/** Parse and validate a JSON body. Missing/non-JSON bodies and schema failures are BAD_REQUEST. */
-export async function readJson<S extends z.ZodType>(req: Request, schema: S): Promise<z.infer<S>> {
+/**
+ * Parse and validate a JSON body. Missing/non-JSON bodies and schema failures are BAD_REQUEST.
+ * `messages` replaces the validation message for a top-level field with a friendlier one.
+ */
+export async function readJson<S extends z.ZodType>(
+  req: Request,
+  schema: S,
+  opts: { messages?: Partial<Record<string, string>> } = {},
+): Promise<z.infer<S>> {
   const ct = req.headers.get("content-type");
   if (!ct || !isJsonType(ct)) throw new AppError("BAD_REQUEST", "Content-Type must be application/json");
   let body: unknown;
@@ -82,6 +89,8 @@ export async function readJson<S extends z.ZodType>(req: Request, schema: S): Pr
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
+    const friendly = issue?.path.length ? opts.messages?.[String(issue.path[0])] : undefined;
+    if (friendly) throw new AppError("BAD_REQUEST", friendly);
     const where = issue?.path.length ? `${issue.path.join(".")}: ` : "";
     throw new AppError("BAD_REQUEST", issue ? `${where}${issue.message}` : "Invalid request body");
   }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { ArrowUpRight, BellRing, Flame, Share2, Users } from "lucide-react";
+import { ArrowUpRight, BellRing, Clock, Flame, Radar, Share2, Users } from "lucide-react";
 import { keys } from "@/lib/api";
 import type { ProductPageDTO } from "@/lib/contracts";
 import { useNow } from "@/lib/hooks";
@@ -11,7 +11,7 @@ import { productDisplayName } from "@aagaya/shared";
 import { eventGroupCopy, groupEvents, isSoldOut, restockInsightLine } from "@/lib/product";
 import { cn, formatDateTime, plural, timeAgo, trackHref } from "@/lib/utils";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
-import { LiveDot, Sticker } from "@/components/ui/bits";
+import { LiveDot } from "@/components/ui/bits";
 import { AnchorButton, Button, LinkButton } from "@/components/ui/button";
 
 function ShareButton({ title }: { title: string }) {
@@ -33,8 +33,8 @@ function ShareButton({ title }: { title: string }) {
     }
   };
   return (
-    <Button variant="outline" size="lg" onClick={() => void share()}>
-      <Share2 className="size-5" aria-hidden /> Share
+    <Button variant="outline" size="lg" onClick={() => void share()} className="flex-1 sm:flex-none">
+      <Share2 aria-hidden /> Share
     </Button>
   );
 }
@@ -44,7 +44,7 @@ const TONE_DOT: Record<string, string> = {
   ink: "bg-ink",
   mint: "bg-mint",
   hot: "bg-hot",
-  muted: "bg-paper-2",
+  muted: "bg-line-strong",
 };
 
 export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
@@ -61,8 +61,10 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
   const variantOrder = new Map(product.variants.map((v, i) => [v.id, i]));
   const groups = groupEvents(history, variantOrder);
 
+  const lastRestock = restockInsight.lastRestockAt ? timeAgo(restockInsight.lastRestockAt, now) : null;
+
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-12">
+    <div className="mx-auto w-full max-w-6xl px-5 py-6 sm:px-6 sm:py-12 lg:px-8">
       <div className="grid gap-8 lg:grid-cols-[1fr_1.05fr] lg:gap-14">
         {/* image */}
         <div className="lg:sticky lg:top-24 lg:self-start">
@@ -71,60 +73,64 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
               src={product.imageUrl}
               alt={product.title}
               eager
-              className="aspect-square rounded-[32px] border-2 border-ink shadow-hard-lg"
+              className="aspect-square rounded-2xl border border-line shadow-e1"
               imgClassName="object-contain bg-card"
             />
-            <div className="absolute top-4 left-4">
+            <div className="absolute top-3 left-3 sm:top-4 sm:left-4">
               <StoreBadge store={product.store} />
             </div>
-            {soldOut.length > 0 ? (
-              <div className="absolute right-4 bottom-4">
-                <Sticker tone="hot" rotate={4}>
-                  {soldOut.length === product.variants.length ? "Sold out" : `${soldOut.length} sizes sold out`}
-                </Sticker>
-              </div>
-            ) : null}
           </div>
         </div>
 
         <div>
-          {product.brand ? <p className="font-mono text-xs font-medium tracking-[0.16em] text-muted uppercase">{product.brand}</p> : null}
-          <h1 className="mt-2 text-[30px] leading-[1.1] font-bold tracking-tight sm:text-[40px]">{product.title}</h1>
-          {product.colorLabel ? <p className="mt-1.5 text-muted">{product.colorLabel}</p> : null}
+          {product.brand ? <p className="eyebrow">{product.brand}</p> : null}
+          <h1 className="mt-2 text-[28px] leading-[1.15] font-bold tracking-[-0.025em] sm:text-[40px] sm:leading-[1.1]">{product.title}</h1>
+          {product.colorLabel ? <p className="mt-1.5 text-[15px] text-muted">{product.colorLabel}</p> : null}
           <Price pricePaise={product.pricePaise} mrpPaise={product.mrpPaise} size="lg" className="mt-4" />
 
-          <div className="mt-6 flex items-center gap-4 rounded-2xl border-2 border-ink bg-ink p-4 text-paper" data-surface="dark">
-            <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-volt text-ink">
-              <Users className="size-6" aria-hidden />
+          <p className="mt-5 flex items-center gap-3 text-sm text-muted">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-paper-2 text-ink" aria-hidden>
+              <Users className="size-4" />
             </span>
-            <div>
-              <p className="display text-3xl leading-none text-volt">
-                {product.watcherCount > 0 ? plural(product.watcherCount, "person", "people") : "Be the first"}
-              </p>
-              <p className="mt-1 text-sm text-paper/70">
-                {product.watcherCount > 0 ? "waiting for a size to come back" : "to get pinged when this restocks"}
-              </p>
-            </div>
-          </div>
+            <span>
+              {product.watcherCount > 0 ? (
+                <>
+                  <b className="font-semibold text-ink">{plural(product.watcherCount, "person", "people")}</b> waiting for a size to come back
+                </>
+              ) : (
+                "Be the first to get pinged when this restocks"
+              )}
+            </span>
+          </p>
 
           {/* live sizes */}
           <section className="mt-8" aria-labelledby="live-sizes">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 id="live-sizes" className="display text-[34px]">
+              <h2 id="live-sizes" className="text-lg font-semibold tracking-[-0.015em]">
                 Live sizes
+                {soldOut.length > 0 ? (
+                  <span className="ml-2 text-sm font-normal text-muted">
+                    {soldOut.length === product.variants.length ? "all sold out" : `${soldOut.length} sold out`}
+                  </span>
+                ) : null}
               </h2>
               <p className="flex items-center gap-1.5 text-xs text-muted">
-                <LiveDot tone="mint" className="scale-75" />
-                {product.lastCheckedAt ? `checked ${timeAgo(product.lastCheckedAt, now)}` : "live"}
+                <LiveDot tone="mint" pulse />
+                {product.lastCheckedAt ? `Checked ${timeAgo(product.lastCheckedAt, now)}` : "Live"}
               </p>
             </div>
-            <ul className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+            <ul className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4">
               {product.variants.map((v) => {
                 const out = isSoldOut(v);
                 const inner = (
                   <>
-                    <span className={cn("text-[17px] font-bold", out && "text-ink/60")}>{v.sizeLabel}</span>
-                    <span className={cn("mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold", out ? (v.watcherCount ? "text-hot-ink" : "text-muted") : "text-mint-ink")}>
+                    <span className={cn("text-base font-semibold tracking-[-0.01em]", out && "text-ink/70")}>{v.sizeLabel}</span>
+                    <span
+                      className={cn(
+                        "mt-1 inline-flex items-center gap-1 text-xs font-medium",
+                        out ? (v.watcherCount ? "text-hot-ink" : "text-muted") : "text-mint-ink",
+                      )}
+                    >
                       {out ? (
                         v.watcherCount ? (
                           <>
@@ -141,19 +147,19 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
                     </span>
                   </>
                 );
-                const cls = "flex min-h-[64px] flex-col items-center justify-center rounded-2xl border-2 px-2 text-center transition";
+                const cls = "flex min-h-16 flex-col items-center justify-center rounded-xl border px-2 py-2.5 text-center transition-colors";
                 return (
                   <li key={v.id}>
                     {out ? (
                       <Link
                         href={trackHref(product.url, [v.sizeLabel])}
-                        className={cn(cls, "border-dashed border-ink/35 bg-paper hover:border-solid hover:border-ink hover:bg-volt-soft")}
+                        className={cn(cls, "border-dashed border-ink/30 bg-paper hover:border-solid hover:border-ink/50 hover:bg-card")}
                         aria-label={`Watch ${v.sizeLabel}`}
                       >
                         {inner}
                       </Link>
                     ) : (
-                      <div className={cn(cls, "border-mint/40 bg-mint-soft/50")}>{inner}</div>
+                      <div className={cn(cls, "border-mint/30 bg-mint-soft/60")}>{inner}</div>
                     )}
                   </li>
                 );
@@ -161,63 +167,89 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
             </ul>
           </section>
 
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:flex">
-            <LinkButton href={watchHref} variant="volt" size="lg" className={cn("sm:flex-1", inStock.length > 0 ? "col-span-2" : "col-span-1")}>
-              <BellRing className="size-5" aria-hidden /> {soldOut.length ? "Watch my size" : "Set a price alert"}
+          <div className="mt-6 flex flex-wrap gap-2.5">
+            <LinkButton href={watchHref} variant="volt" size="lg" className="min-w-full flex-1 sm:min-w-0">
+              <BellRing aria-hidden /> {soldOut.length ? "Watch my size" : "Set a price alert"}
             </LinkButton>
             {inStock.length > 0 ? (
-              <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="outline" size="lg">
-                Buy <ArrowUpRight className="size-5" aria-hidden />
+              <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="outline" size="lg" className="flex-1 sm:flex-none">
+                Buy <ArrowUpRight aria-hidden />
               </AnchorButton>
             ) : null}
             <ShareButton title={name} />
           </div>
 
-          {/* insight */}
-          <section className="mt-10 grid grid-cols-3 gap-3" aria-label="Restock insight">
-            <div className="col-span-2 rounded-2xl border-2 border-ink bg-volt p-4">
-              <p className="font-mono text-[11px] tracking-[0.16em] uppercase">Restock radar</p>
-              <p className="display mt-2 text-[26px] leading-[0.95] sm:text-[30px]">
-                {restockInsightLine(restockInsight.avgDaysBetweenRestocks, restockInsight.totalRestocks)}
-              </p>
-              <p className="mt-2 text-sm text-ink/75">
-                {restockInsight.lastRestockAt ? `Last restock ${timeAgo(restockInsight.lastRestockAt, now)}.` : "We'll log every restock here."}
-              </p>
-            </div>
-            <div className="rounded-2xl border-2 border-ink bg-card p-4">
-              <p className="font-mono text-[11px] tracking-[0.16em] text-muted uppercase">Restocks</p>
-              <p className="display mt-2 text-5xl">{restockInsight.totalRestocks}</p>
-            </div>
-          </section>
+          {/* insight: a calm stat row, not a banner. Until there's a restock it's one quiet line. */}
+          {restockInsight.totalRestocks === 0 ? (
+            <section className="surface mt-10 flex items-start gap-3 rounded-2xl p-5" aria-labelledby="radar-title">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-paper-2 text-ink" aria-hidden>
+                <Radar className="size-[18px]" />
+              </span>
+              <div>
+                <h2 id="radar-title" className="text-[15px] font-semibold">
+                  Restock radar is on
+                </h2>
+                <p className="mt-0.5 text-sm text-muted">No restocks spotted yet. Every one we catch gets logged here, with how often it comes back.</p>
+              </div>
+            </section>
+          ) : (
+            <section className="surface mt-10 rounded-2xl" aria-labelledby="radar-title">
+              <div className="px-5 pt-5">
+                <h2 id="radar-title" className="eyebrow">
+                  Restock radar
+                </h2>
+                <p className="mt-1.5 text-[15px] font-semibold">
+                  {restockInsightLine(restockInsight.avgDaysBetweenRestocks, restockInsight.totalRestocks)}
+                </p>
+              </div>
+              <dl className="mt-4 grid grid-cols-3 divide-x divide-line border-t border-line">
+                <div className="px-5 py-4">
+                  <dt className="text-xs text-muted">Restocks</dt>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums">{restockInsight.totalRestocks}</dd>
+                </div>
+                <div className="min-w-0 px-5 py-4">
+                  <dt className="text-xs text-muted">Last restock</dt>
+                  <dd className={cn("mt-1 truncate text-xl font-semibold", !lastRestock && "text-faint")}>{lastRestock ?? "—"}</dd>
+                </div>
+                <div className="px-5 py-4">
+                  <dt className="text-xs text-muted">Typical gap</dt>
+                  <dd className={cn("mt-1 text-xl font-semibold tabular-nums", restockInsight.avgDaysBetweenRestocks === null && "text-faint")}>
+                    {restockInsight.avgDaysBetweenRestocks === null ? "—" : `${restockInsight.avgDaysBetweenRestocks}d`}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )}
 
           {/* history */}
           <section className="mt-10" aria-labelledby="history">
-            <h2 id="history" className="display text-[34px]">
+            <h2 id="history" className="text-lg font-semibold tracking-[-0.015em]">
               History
             </h2>
             {groups.length === 0 ? (
-              <p className="mt-3 rounded-2xl border-2 border-dashed border-ink/25 p-5 text-sm text-muted">
+              <p className="mt-3 flex gap-2.5 text-sm text-muted">
+                <Clock className="mt-0.5 size-4 shrink-0" aria-hidden />
                 Nothing yet — we only just started watching this one. Restocks, sell-outs and price changes will show up here.
               </p>
             ) : (
-              <ol className="relative mt-5 space-y-5 border-l-2 border-ink/15 pl-6">
+              <ol className="relative mt-5 space-y-5 border-l border-line pl-6">
                 {groups.map((g) => {
                   const c = eventGroupCopy(g, product.variants.length);
                   return (
                     <li key={g.key} className="relative">
                       <span
                         className={cn(
-                          "absolute top-1 -left-[33px] size-4 rounded-full border-2 border-ink",
+                          "absolute top-1.5 -left-[29px] size-2.5 rounded-full ring-4 ring-paper",
                           TONE_DOT[c.tone],
-                          g.type === "restock" && "ring-4 ring-volt/40",
+                          c.tone === "volt" && "shadow-[0_0_0_1px_var(--color-ink)]",
                         )}
                         aria-hidden
                       />
-                      <p className={cn("font-semibold", g.type === "restock" && "font-bold")}>
+                      <p className={cn("text-[15px] font-medium", g.type === "restock" && "font-semibold")}>
                         {c.title}
-                        {c.detail ? <span className="font-medium text-muted"> · {c.detail}</span> : null}
+                        {c.detail ? <span className="font-normal text-muted"> · {c.detail}</span> : null}
                       </p>
-                      <p className="text-xs text-muted">
+                      <p className="mt-0.5 text-xs text-muted">
                         <time dateTime={g.createdAt} title={formatDateTime(g.createdAt)}>
                           {timeAgo(g.createdAt, now)} · {formatDateTime(g.createdAt)}
                         </time>

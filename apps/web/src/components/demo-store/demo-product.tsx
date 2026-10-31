@@ -277,16 +277,16 @@ export function DemoProduct({ initial }: { initial: DemoProductDTO }) {
           {/* The AaGaya hook — styled as the AaGaya brand, not the shop */}
           <Link
             href={trackHref(product.url)}
-            className="group mt-4 flex items-center gap-3 rounded-2xl border-2 border-ink bg-volt p-3.5 shadow-hard transition hover:-translate-x-px hover:-translate-y-px hover:shadow-hard-lg active:translate-x-0.5 active:translate-y-0.5 active:shadow-hard-sm"
+            className="group mt-4 flex items-center gap-3.5 rounded-2xl border-2 border-ink bg-volt p-3.5 pr-4 shadow-key transition-[transform,box-shadow,background-color] duration-150 hover:bg-volt-2 active:translate-y-[3px] active:shadow-none"
           >
-            <LogoMark className="size-11 shrink-0" />
+            <LogoMark className="size-10 shrink-0" />
             <span className="min-w-0 flex-1">
-              <span className="block font-bold text-ink">Track this on AaGaya</span>
-              <span className="block text-sm text-ink/70">
+              <span className="block text-[15px] font-semibold text-ink">Track this on AaGaya</span>
+              <span className="block text-[13px] text-ink/70">
                 {soldOut.length ? "Get a WhatsApp ping when your size is back" : "Get an alert if the price drops"}
               </span>
             </span>
-            <ArrowUpRight className="size-6 shrink-0 text-ink transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
+            <ArrowUpRight className="size-5 shrink-0 text-ink transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
           </Link>
 
           <ul className="mt-6 space-y-2 border-t border-black/10 pt-5 text-sm text-black/60">

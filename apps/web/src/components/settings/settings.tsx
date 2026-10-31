@@ -13,18 +13,18 @@ import { useLogout } from "@/lib/session-client";
 import { cn, formatDate } from "@/lib/utils";
 import { pushStateCopy, PushSwitch, usePush, useTelegramConnect } from "@/components/channels/channel-controls";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/bits";
+import { Badge, Skeleton } from "@/components/ui/bits";
 import { Switch } from "@/components/ui/switch";
 
 function DevBadge() {
   const isDev = useDevTools();
   const label = (
-    <span className="rounded-md border border-ink/25 bg-paper px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-muted uppercase">
+    <Badge tone="outline" className="h-5 rounded px-1.5 font-mono text-[10px] font-medium tracking-wider uppercase">
       dev outbox
-    </span>
+    </Badge>
   );
   return isDev ? (
-    <Link href="/dev/outbox" title="No real provider configured here — messages land in the dev outbox" className="hover:opacity-80">
+    <Link href="/dev/outbox" title="No real provider configured here — messages land in the dev outbox" className="rounded hover:opacity-80">
       {label}
     </Link>
   ) : (
@@ -50,35 +50,39 @@ function ChannelRow({
   children?: React.ReactNode;
 }) {
   return (
-    <li className="py-5 first:pt-1 last:pb-1">
+    <li className="py-5 first:pt-0 last:pb-0">
       <div className="flex items-start gap-3.5">
-        <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl border-2 border-ink", tone)} aria-hidden>
+        <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl [&_svg]:size-[18px]", tone)} aria-hidden>
           {icon}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-bold">{title}</h3>
+          <div className="flex min-h-6 flex-wrap items-center gap-2">
+            <h3 className="text-[15px] font-semibold">{title}</h3>
             {devMode ? <DevBadge /> : null}
           </div>
           <div className="mt-0.5 text-sm text-muted">{description}</div>
         </div>
         {control ? <div className="shrink-0 pt-1">{control}</div> : null}
       </div>
-      {children ? <div className="mt-3 sm:pl-[58px]">{children}</div> : null}
+      {children ? <div className="mt-3 sm:pl-[54px]">{children}</div> : null}
     </li>
   );
 }
 
-function Panel({ title, children, id }: { title: string; children: React.ReactNode; id: string }) {
+function Panel({ title, description, children, id }: { title: string; description?: string; children: React.ReactNode; id: string }) {
   return (
-    <section aria-labelledby={id} className="rounded-[28px] border-2 border-ink bg-card p-5 shadow-hard sm:p-7">
-      <h2 id={id} className="display text-3xl">
+    <section aria-labelledby={id} className="surface rounded-2xl p-5 sm:p-6">
+      <h2 id={id} className="text-lg font-semibold tracking-[-0.015em]">
         {title}
       </h2>
-      <div className="mt-4">{children}</div>
+      {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+      <div className="mt-5 border-t border-line pt-5">{children}</div>
     </section>
   );
 }
+
+const inputCls =
+  "h-11 min-w-0 flex-1 rounded-xl border border-line-strong bg-card px-3.5 text-[15px] transition-[border-color,box-shadow] placeholder:text-faint hover:border-ink/40 focus:border-ink focus:shadow-[0_0_0_4px_rgb(198_255_61/0.5)] focus:outline-none";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i;
 
@@ -94,16 +98,16 @@ function EmailBanner({ status, onClose }: { status: "verified" | "invalid"; onCl
   return (
     <div
       role="status"
-      className={cn(
-        "mt-6 flex items-start gap-3 rounded-2xl border-2 border-ink p-4",
-        ok ? "bg-volt shadow-hard-sm" : "bg-hot-soft",
-      )}
+      className={cn("mt-6 flex items-start gap-3 rounded-2xl border p-4", ok ? "border-mint/30 bg-mint-soft" : "border-hot/30 bg-hot-soft")}
     >
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl border-2 border-ink bg-card" aria-hidden>
-        {ok ? <MailCheck className="size-5" /> : <MailWarning className="size-5" />}
+      <span
+        className={cn("grid size-9 shrink-0 place-items-center rounded-xl bg-card", ok ? "text-mint-ink" : "text-hot-ink")}
+        aria-hidden
+      >
+        {ok ? <MailCheck className="size-[18px]" /> : <MailWarning className="size-[18px]" />}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="font-bold">{ok ? "Email confirmed ✅" : "That link didn't work"}</p>
+        <p className="font-semibold">{ok ? "Email confirmed" : "That link didn't work"}</p>
         <p className="text-sm text-ink/75">
           {ok
             ? "Alert copies will land in your inbox (if email alerts are on below)."
@@ -142,10 +146,10 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
 
   if (!user) {
     return (
-      <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-10 sm:px-6">
-        <Skeleton className="h-14 w-72" />
-        <Skeleton className="h-48 rounded-[28px]" />
-        <Skeleton className="h-80 rounded-[28px]" />
+      <div className="mx-auto w-full max-w-3xl space-y-4 px-5 py-10 sm:px-6">
+        <Skeleton className="h-12 w-56 rounded-lg" />
+        <Skeleton className="h-48 rounded-2xl" />
+        <Skeleton className="h-80 rounded-2xl" />
         {!isLoading ? <p className="text-muted">You&apos;re logged out.</p> : null}
       </div>
     );
@@ -201,20 +205,20 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
   const telegramAvailable = Boolean(channels?.telegram || channels?.telegramBotUsername);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
-      <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink">
+    <div className="mx-auto w-full max-w-3xl px-5 py-8 sm:px-6 sm:py-12">
+      <Link href="/dashboard" className="-my-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink">
         <ArrowLeft className="size-4" aria-hidden /> Watchlist
       </Link>
-      <h1 className="display mt-3 text-6xl sm:text-7xl">Settings</h1>
-      <p className="mt-2 text-muted">Choose where your &ldquo;Aa gaya!&rdquo; pings land. Turn on two — restocks don&apos;t wait.</p>
+      <h1 className="display mt-2 text-[36px] sm:text-5xl">Settings</h1>
+      <p className="mt-3 text-[15px] text-muted">Choose where your &ldquo;Aa gaya!&rdquo; pings land. Turn on two — restocks don&apos;t wait.</p>
       {banner ? <EmailBanner status={banner} onClose={() => setBanner(null)} /> : null}
 
-      <div className="mt-8 space-y-6">
-        <Panel title="Alerts go to" id="s-channels">
-          <ul className="divide-y-2 divide-ink/10">
+      <div className="mt-8 space-y-4 sm:space-y-6">
+        <Panel title="Alerts go to" description="Every restock pings each channel that's on." id="s-channels">
+          <ul className="divide-y divide-line">
             <ChannelRow
-              icon={<MessageCircle className="size-5 text-white" />}
-              tone="bg-wa"
+              icon={<MessageCircle />}
+              tone="bg-wa text-white"
               title="WhatsApp"
               devMode={channels ? !channels.whatsapp : false}
               description={user.phone ? <>To {maskPhone(user.phone)}</> : "No phone number on your account"}
@@ -228,8 +232,8 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
               }
             />
             <ChannelRow
-              icon={<Send className="size-5 text-white" />}
-              tone="bg-sky"
+              icon={<Send />}
+              tone="bg-sky text-white"
               title="Telegram"
               devMode={channels ? !channels.telegram && telegramAvailable : false}
               description={
@@ -241,7 +245,7 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
               }
               control={
                 user.telegramLinked ? (
-                  <Button variant="ghost" size="sm" className="border-2 border-ink/15" loading={tg.busy} onClick={() => void tg.unlink()}>
+                  <Button variant="outline" size="sm" loading={tg.busy} onClick={() => void tg.unlink()}>
                     Disconnect
                   </Button>
                 ) : (
@@ -252,14 +256,14 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
               }
             >
               {tg.waiting ? (
-                <p className="rounded-xl bg-paper px-3 py-2 text-sm text-muted">
+                <p className="rounded-xl bg-paper-2/60 px-3 py-2 text-sm text-muted">
                   Tap <b>Start</b> in Telegram — this updates by itself once the bot confirms.
                 </p>
               ) : null}
             </ChannelRow>
             <ChannelRow
-              icon={<BellRing className="size-5 text-ink" />}
-              tone="bg-volt"
+              icon={<BellRing />}
+              tone="bg-ink text-volt"
               title="Browser push"
               devMode={channels ? !channels.webpush : false}
               description={
@@ -271,8 +275,8 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
               control={<PushSwitch push={push} />}
             />
             <ChannelRow
-              icon={<Mail className="size-5 text-white" />}
-              tone="bg-ink"
+              icon={<Mail />}
+              tone="bg-paper-2 text-ink"
               title="Email"
               devMode={channels ? !channels.email : false}
               description={
@@ -288,9 +292,9 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
                 ) : (
                   <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="break-all">To {user.email}</span>
-                    <span className="rounded-md border-2 border-hot-ink/40 bg-hot-soft px-1.5 py-px text-[11px] font-bold tracking-wide text-hot-ink uppercase">
+                    <Badge tone="hot" className="h-5">
                       Not confirmed
-                    </span>
+                    </Badge>
                   </span>
                 )
               }
@@ -310,7 +314,7 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
               }
             >
               {user.email && !user.emailVerified ? (
-                <div className="mb-3 rounded-xl bg-paper px-3 py-2.5 text-sm">
+                <div className="mb-3 rounded-xl bg-paper-2/60 px-3.5 py-3 text-sm">
                   <p className="text-ink/80">
                     We sent a confirmation link to <b className="break-all">{user.email}</b>. Tap it to start getting email alerts.
                   </p>
@@ -329,7 +333,7 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
                         className="inline-flex min-h-11 items-center gap-2 font-semibold text-ink hover:opacity-80"
                         title="Email isn't configured here, so the link isn't really sent"
                       >
-                        <span className="rounded-md bg-ink px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-volt uppercase">dev</span>
+                        <Badge tone="ink" className="h-5 rounded px-1.5 font-mono text-[10px] font-medium tracking-wider text-volt uppercase">dev</Badge>
                         Open the confirmation link
                       </a>
                     ) : null}
@@ -374,10 +378,7 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
                     if (emailError) setEmailError(null);
                   }}
                   onBlur={() => emailDirty && setEmailError(emailProblem(emailValue.trim()))}
-                  className={cn(
-                    "h-11 min-w-0 flex-1 rounded-xl border-2 border-ink/20 bg-paper px-3 text-[15px] focus:border-ink focus:bg-card",
-                    emailError && "border-hot-ink focus:border-hot-ink",
-                  )}
+                  className={cn(inputCls, emailError && "border-hot-ink hover:border-hot-ink focus:border-hot-ink")}
                 />
                 <Button type="submit" variant="outline" size="md" disabled={!emailDirty} loading={savingField === "email"}>
                   Save
@@ -390,23 +391,23 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
               ) : null}
             </ChannelRow>
             <ChannelRow
-              icon={<Inbox className="size-5 text-ink" />}
-              tone="bg-paper-2"
+              icon={<Inbox />}
+              tone="bg-paper-2 text-ink"
               title="In-app inbox"
               description="Every alert also lands in the bell up top. Always on."
-              control={<span className="rounded-full border-2 border-ink/15 px-2.5 py-1 text-xs font-semibold text-muted">Always on</span>}
+              control={<Badge tone="outline">Always on</Badge>}
             />
           </ul>
         </Panel>
 
-        <Panel title="You" id="s-profile">
+        <Panel title="You" description="Your login and how we greet you." id="s-profile">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void save({ name: nameValue.trim() || null }, "name", "Name saved").then((ok) => ok && setName(null));
             }}
           >
-            <label htmlFor="name" className="text-sm font-semibold">
+            <label htmlFor="name" className="text-sm font-medium">
               What should we call you?
             </label>
             <div className="mt-2 flex gap-2">
@@ -417,7 +418,7 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
                 placeholder="Your name"
                 value={nameValue}
                 onChange={(e) => setName(e.target.value)}
-                className="h-11 min-w-0 flex-1 rounded-xl border-2 border-ink/20 bg-paper px-3 text-[15px] focus:border-ink focus:bg-card"
+                className={inputCls}
               />
               <Button type="submit" variant="outline" disabled={!nameDirty} loading={savingField === "name"}>
                 Save
@@ -427,16 +428,16 @@ export function Settings({ emailStatus }: { emailStatus?: "verified" | "invalid"
           <dl className="mt-6 grid grid-cols-2 gap-4 text-sm">
             <div>
               <dt className="text-muted">Login number</dt>
-              <dd className="mt-0.5 font-semibold tabular-nums">{user.phone ? maskPhone(user.phone) : "—"}</dd>
+              <dd className="mt-0.5 font-medium tabular-nums">{user.phone ? maskPhone(user.phone) : "—"}</dd>
             </div>
             <div>
               <dt className="text-muted">Member since</dt>
-              <dd className="mt-0.5 font-semibold">{formatDate(user.createdAt)}</dd>
+              <dd className="mt-0.5 font-medium">{formatDate(user.createdAt)}</dd>
             </div>
           </dl>
-          <div className="mt-6 border-t-2 border-dashed border-ink/15 pt-5">
+          <div className="mt-6 border-t border-line pt-5">
             <Button variant="outline" onClick={() => void logout()}>
-              <LogOut className="size-4" aria-hidden /> Log out
+              <LogOut aria-hidden /> Log out
             </Button>
           </div>
         </Panel>

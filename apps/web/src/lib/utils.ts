@@ -96,3 +96,9 @@ export function trackHref(url: string, sizes?: string[]) {
   if (sizes?.length) q.set("sizes", sizes.join(","));
   return `/track?${q.toString()}`;
 }
+
+/** Pulls the first http(s) link out of pasted share text ("Check this out on Myntra! https://…"). */
+export function extractUrl(text: string): string {
+  const m = text.match(/https?:\/\/[^\s<>"']+/i);
+  return (m ? m[0] : text).trim();
+}

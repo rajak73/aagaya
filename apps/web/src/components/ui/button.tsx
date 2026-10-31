@@ -2,36 +2,64 @@ import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type Variant = "primary" | "volt" | "outline" | "ghost" | "danger" | "dark-outline";
-type Size = "sm" | "md" | "lg" | "xl" | "icon";
+type Variant = "primary" | "volt" | "outline" | "ghost" | "danger" | "dark-outline" | "whatsapp";
+type Size = "sm" | "md" | "lg" | "xl" | "icon" | "icon-sm";
 
 const base =
-  "relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-semibold transition-[transform,box-shadow,background-color,color,border-color] duration-150 ease-out disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50";
+  "relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-semibold tracking-[-0.005em] transition-[transform,box-shadow,background-color,color,border-color] duration-150 ease-out [&_svg]:shrink-0 " +
+  "disabled:pointer-events-none aria-disabled:pointer-events-none";
 
-/** Sticker-press feel: hard offset shadow that collapses as the button is pushed in. */
-const press =
-  "border-2 border-ink shadow-hard hover:-translate-x-px hover:-translate-y-px hover:shadow-[5px_5px_0_0_var(--color-ink)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-[1px_1px_0_0_var(--color-ink)]";
+/** Neutral disabled look shared by the filled variants: no lip, no colour, still legible. */
+const filledDisabled =
+  "disabled:border-transparent disabled:bg-paper-2 disabled:text-faint disabled:shadow-none aria-disabled:border-transparent aria-disabled:bg-paper-2 aria-disabled:text-faint aria-disabled:shadow-none";
 
 const variants: Record<Variant, string> = {
-  primary: cn(press, "bg-ink text-paper hover:bg-ink-2"),
-  volt: cn(press, "bg-volt text-ink hover:bg-volt-2"),
-  outline: cn(press, "bg-card text-ink hover:bg-paper"),
-  danger: cn(press, "bg-hot text-ink hover:brightness-95"),
-  ghost: "rounded-xl text-ink hover:bg-ink/[0.06] active:bg-ink/10",
-  "dark-outline": "border-2 border-paper/25 text-paper hover:border-paper/60 hover:bg-paper/5 active:bg-paper/10",
+  // The conversion CTA (one per view): volt keycap with an ink lip that collapses on press.
+  volt: cn(
+    "border-2 border-ink bg-volt text-ink shadow-key hover:bg-volt-2 active:translate-y-[3px] active:shadow-none",
+    filledDisabled,
+  ),
+  primary: cn("border-2 border-ink bg-ink text-paper hover:bg-ink-3 active:scale-[0.98]", filledDisabled),
+  outline:
+    "border border-line-strong bg-card text-ink shadow-e1 hover:border-ink/40 hover:bg-white active:scale-[0.98] active:bg-paper disabled:opacity-50 aria-disabled:opacity-50",
+  danger: cn("border-2 border-ink bg-hot text-ink hover:brightness-95 active:scale-[0.98]", filledDisabled),
+  ghost: "text-ink hover:bg-ink/[0.06] active:bg-ink/10 disabled:opacity-50 aria-disabled:opacity-50",
+  "dark-outline":
+    "border border-paper/25 text-paper hover:border-paper/60 hover:bg-paper/5 active:bg-paper/10 disabled:opacity-50",
+  // WhatsApp actions only (share).
+  whatsapp: cn(
+    "border-2 border-[#0b5f54] bg-wa text-[#052e27] shadow-[0_3px_0_0_#0b5f54] hover:brightness-[1.03] active:translate-y-[3px] active:shadow-none",
+    filledDisabled,
+  ),
 };
 
 const sizes: Record<Size, string> = {
-  sm: "h-9 rounded-xl px-3.5 text-sm",
-  md: "h-11 rounded-xl px-5 text-[15px]",
-  lg: "h-13 rounded-2xl px-6 text-base",
-  xl: "h-15 rounded-2xl px-7 text-lg",
-  icon: "size-11 rounded-xl",
+  sm: "h-9 rounded-xl px-3.5 text-sm [&_svg]:size-4",
+  md: "h-11 rounded-xl px-5 text-[15px] [&_svg]:size-4",
+  lg: "h-12 rounded-xl px-6 text-base [&_svg]:size-5",
+  xl: "h-14 rounded-2xl px-7 text-[17px] [&_svg]:size-5",
+  icon: "size-11 rounded-xl [&_svg]:size-5",
+  "icon-sm": "size-9 rounded-xl [&_svg]:size-4",
 };
 
-export function buttonClasses(variant: Variant = "primary", size: Size = "md", className?: string) {
-  return cn(base, variants[variant], sizes[size], className);
+export function buttonClasses(variant: Variant = "primary", size: Size = "md", className?: string, loading?: boolean) {
+  return cn(
+    base,
+    variants[variant],
+    // While loading the button is disabled but keeps its colour (the spinner says "working").
+    loading && "disabled:opacity-100",
+    loading && (variant === "volt" || variant === "primary" || variant === "danger" || variant === "whatsapp") && loadingKeep[variant],
+    sizes[size],
+    className,
+  );
 }
+
+const loadingKeep: Partial<Record<Variant, string>> = {
+  volt: "disabled:border-ink disabled:bg-volt disabled:text-ink",
+  primary: "disabled:border-ink disabled:bg-ink disabled:text-paper",
+  danger: "disabled:border-ink disabled:bg-hot disabled:text-ink",
+  whatsapp: "disabled:border-[#0b5f54] disabled:bg-wa disabled:text-[#052e27]",
+};
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant;
@@ -46,9 +74,9 @@ export function Button({ variant, size, loading, className, children, disabled, 
       {...rest}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={buttonClasses(variant, size, className)}
+      className={buttonClasses(variant, size, className, loading)}
     >
-      {loading ? <LoaderCircle aria-hidden className="size-[1.1em] animate-spin" /> : null}
+      {loading ? <LoaderCircle aria-hidden className="animate-spin" /> : null}
       {children}
     </button>
   );

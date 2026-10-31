@@ -5,6 +5,12 @@
  */
 import type {
   AdminStatsDTO,
+  AdminWaitlistDTO,
+  JoinWaitlistBody,
+  JoinWaitlistResponse,
+  WaitlistMeDTO,
+  WaitlistStatsDTO,
+  WaitlistSurveyBody,
   ApiError,
   ApiErrorCode,
   ChannelStatusDTO,
@@ -157,10 +163,19 @@ export const api = {
   updateDemoProduct: (id: string, body: DemoUpdateBody) =>
     request<DemoProductDTO>(`/api/demo-store/products/${enc(id)}`, { method: "PATCH", body }),
 
+  // waitlist (pre-launch)
+  waitlistStats: () => request<WaitlistStatsDTO>("/api/waitlist/stats"),
+  joinWaitlist: (body: JoinWaitlistBody) => request<JoinWaitlistResponse>("/api/waitlist", { method: "POST", body }),
+  waitlistMe: () => request<{ entry: WaitlistMeDTO | null }>("/api/waitlist/me"),
+  updateWaitlistMe: (body: WaitlistSurveyBody) =>
+    request<{ entry: WaitlistMeDTO }>("/api/waitlist/me", { method: "PATCH", body }),
+
   // dev + admin
   outbox: () => request<{ items: OutboxItemDTO[] }>("/api/dev/outbox"),
   adminStats: () => request<AdminStatsDTO>("/api/admin/stats"),
   adminCheck: (productId: number) => request<{ ok: true }>(`/api/admin/products/${productId}/check`, { method: "POST" }),
+  adminWaitlist: () => request<AdminWaitlistDTO>("/api/admin/waitlist"),
+  adminWaitlistInvite: (id: number) => request<{ ok: true }>(`/api/admin/waitlist/${id}/invite`, { method: "POST" }),
 };
 
 /** SWR keys, so mutate() calls and hooks always agree. */
@@ -171,6 +186,9 @@ export const keys = {
   notifications: "/api/notifications",
   outbox: "/api/dev/outbox",
   adminStats: "/api/admin/stats",
+  adminWaitlist: "/api/admin/waitlist",
+  waitlistStats: "/api/waitlist/stats",
+  waitlistMe: "/api/waitlist/me",
   demoProducts: "/api/demo-store/products",
   demoProduct: (id: string) => `/api/demo-store/products/${enc(id)}`,
   product: (id: number) => `/api/products/${id}`,

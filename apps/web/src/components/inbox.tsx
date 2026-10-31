@@ -29,20 +29,20 @@ export function InboxItem({
   const unread = !n.readAt;
   const content = (
     <>
-      <ProductImage src={n.imageUrl} alt="" className="size-14 shrink-0 rounded-xl border-2 border-ink" />
+      <ProductImage src={n.imageUrl} alt="" className="size-12 shrink-0 rounded-lg border border-line" />
       <span className="min-w-0 flex-1">
         <span className="flex items-start justify-between gap-2">
-          <span className={cn("text-[15px] leading-snug", unread ? "font-bold" : "font-semibold text-ink/80")}>{n.title}</span>
-          {unread ? <span className="mt-1.5 size-2.5 shrink-0 rounded-full border-2 border-ink bg-volt" aria-label="Unread" /> : null}
+          <span className={cn("text-[15px] leading-snug", unread ? "font-semibold text-ink" : "font-medium text-ink/75")}>{n.title}</span>
+          {unread ? <span className="mt-1.5 size-2 shrink-0 rounded-full bg-hot" aria-label="Unread" /> : null}
         </span>
-        <span className="mt-0.5 line-clamp-2 block text-sm text-muted">{n.body}</span>
-        <span className="mt-1 block font-mono text-[11px] text-faint">{timeAgo(n.sentAt ?? n.createdAt, now)}</span>
+        <span className="mt-0.5 line-clamp-2 block text-[13px] leading-[18px] text-muted">{n.body}</span>
+        <span className="mt-1 block text-xs text-faint">{timeAgo(n.sentAt ?? n.createdAt, now)}</span>
       </span>
     </>
   );
   const cls = cn(
-    "flex w-full gap-3 rounded-2xl border-2 p-3 text-left transition",
-    unread ? "border-ink bg-volt-soft/60 hover:bg-volt-soft" : "border-line-soft bg-card hover:border-line",
+    "flex w-full gap-3 rounded-xl p-2.5 text-left transition-colors",
+    unread ? "bg-volt-soft/45 hover:bg-volt-soft/70" : "hover:bg-paper-2/70",
     className,
   );
   if (n.url) {
@@ -110,14 +110,14 @@ function InboxList({ open }: { open: boolean }) {
 
   if (isLoading) {
     return (
-      <div className="space-y-3" aria-busy>
+      <div className="space-y-2" aria-busy>
         {[0, 1, 2].map((i) => (
-          <div key={i} className="flex gap-3 rounded-2xl border-2 border-line-soft p-3">
-            <Skeleton className="size-14 rounded-xl" />
+          <div key={i} className="flex gap-3 p-2.5">
+            <Skeleton className="size-12 rounded-lg" />
             <div className="flex-1 space-y-2 py-1">
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-3 w-full" />
-              <Skeleton className="h-3 w-1/3" />
+              <Skeleton className="h-4 w-3/4 rounded-md" />
+              <Skeleton className="h-3 w-full rounded-md" />
+              <Skeleton className="h-3 w-1/3 rounded-md" />
             </div>
           </div>
         ))}
@@ -127,7 +127,7 @@ function InboxList({ open }: { open: boolean }) {
 
   if (error && !data) {
     return (
-      <div className="rounded-2xl border-2 border-dashed border-line p-6 text-center">
+      <div className="rounded-2xl bg-paper-2/60 p-6 text-center">
         <p className="font-semibold">Inbox load nahi hua.</p>
         <p className="mt-1 text-sm text-muted">Check your connection and try again.</p>
         <Button size="sm" variant="outline" className="mt-4" onClick={() => mutate()}>
@@ -139,11 +139,11 @@ function InboxList({ open }: { open: boolean }) {
 
   if (items.length === 0) {
     return (
-      <div className="rounded-3xl border-2 border-dashed border-line bg-paper px-6 py-10 text-center">
-        <div className="mx-auto grid size-14 place-items-center rounded-2xl border-2 border-ink bg-card shadow-hard-sm">
-          <InboxIcon className="size-6" aria-hidden />
+      <div className="rounded-2xl bg-paper-2/60 px-6 py-10 text-center">
+        <div className="mx-auto grid size-12 place-items-center rounded-xl bg-card text-muted shadow-e1">
+          <InboxIcon className="size-5" aria-hidden />
         </div>
-        <p className="mt-4 font-bold">All quiet for now</p>
+        <p className="mt-4 font-semibold">All quiet for now</p>
         <p className="mx-auto mt-1 max-w-64 text-sm text-muted">
           When a size you&apos;re watching restocks, the alert lands here too.
         </p>
@@ -154,18 +154,18 @@ function InboxList({ open }: { open: boolean }) {
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
-        <p className="text-sm text-muted">{unread > 0 ? `${unread} unread` : "You're all caught up"}</p>
+        <p className="text-[13px] text-muted">{unread > 0 ? `${unread} unread` : "You're all caught up"}</p>
         {unread > 0 ? (
           <button
             type="button"
             onClick={markAll}
-            className="-mr-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold underline-offset-4 hover:underline"
+            className="-mr-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[13px] font-semibold text-muted hover:bg-paper-2 hover:text-ink"
           >
             <CheckCheck className="size-4" aria-hidden /> Mark all read
           </button>
         ) : null}
       </div>
-      <ul className="space-y-2.5">
+      <ul className="-mx-2.5 space-y-1">
         {items.map((n) => (
           <li key={n.id}>
             <InboxItem n={n} now={now} onOpen={onOpen} />
@@ -227,13 +227,14 @@ export function NotificationBell({ className, tone = "light" }: { className?: st
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          "relative grid size-11 place-items-center rounded-xl border-2 border-transparent transition",
-          tone === "dark" ? "text-paper hover:border-paper/40 hover:bg-paper/10" : "hover:border-ink hover:bg-card",
+          "relative grid size-11 place-items-center rounded-xl transition-colors",
+          tone === "dark" ? "text-paper hover:bg-paper/10" : "text-ink hover:bg-ink/[0.06]",
           className,
         )}
         aria-label={unread > 0 ? `Inbox, ${unread} unread` : "Inbox"}
       >
-        <Bell className={cn("size-[22px]", unread > 0 && "animate-wiggle")} aria-hidden />
+        {/* Keyed by the count: the bell nudges once when a new alert arrives, then rests. */}
+        <Bell key={unread} className={cn("size-[22px] origin-top", unread > 0 && "animate-wiggle")} aria-hidden />
         <AnimatePresence>
           {unread > 0 ? (
             <motion.span
@@ -241,8 +242,11 @@ export function NotificationBell({ className, tone = "light" }: { className?: st
               initial={{ scale: 0.4, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.4, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 500, damping: 20 }}
-              className="absolute -top-0.5 -right-0.5 grid h-5 min-w-5 place-items-center rounded-full border-2 border-ink bg-hot px-1 font-mono text-[10px] leading-none font-medium text-ink"
+              transition={{ type: "spring", stiffness: 500, damping: 24 }}
+              className={cn(
+                "absolute top-1 right-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-hot px-1 text-[11px] leading-none font-semibold text-ink tabular-nums ring-2",
+                tone === "dark" ? "ring-ink" : "ring-paper",
+              )}
               aria-hidden
             >
               {unread > 99 ? "99+" : unread}

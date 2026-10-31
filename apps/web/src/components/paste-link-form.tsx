@@ -3,15 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useId, useState, useSyncExternalStore, useTransition } from "react";
 import { ArrowRight, ClipboardPaste, Link2, Sparkles } from "lucide-react";
-import { cn, trackHref } from "@/lib/utils";
+import { cn, extractUrl, trackHref } from "@/lib/utils";
+
+export { extractUrl };
 
 const noop = () => () => {};
-
-/** Pulls the first http(s) link out of pasted share text ("Check this out on Myntra! https://…"). */
-export function extractUrl(text: string): string {
-  const m = text.match(/https?:\/\/[^\s<>"']+/i);
-  return (m ? m[0] : text).trim();
-}
 
 export function PasteLinkForm({
   className,
@@ -93,11 +89,11 @@ export function PasteLinkForm({
       </label>
       <div
         className={cn(
-          "group flex items-center gap-2 rounded-[22px] border-2 border-ink bg-card p-1.5 pl-4 shadow-hard transition-shadow focus-within:shadow-[5px_5px_0_0_var(--color-volt),5px_5px_0_2px_var(--color-ink)] sm:shadow-hard-lg sm:focus-within:shadow-[7px_7px_0_0_var(--color-volt),7px_7px_0_2px_var(--color-ink)]",
-          size === "md" && "rounded-2xl shadow-hard",
+          "group flex items-center gap-2 rounded-2xl border border-line-strong bg-card p-1.5 pl-4 shadow-e1 transition-[border-color,box-shadow] duration-150 hover:border-ink/40 focus-within:border-ink focus-within:shadow-[0_0_0_4px_rgb(198_255_61/0.55)]",
+          hint && "border-hot-ink",
         )}
       >
-        <Link2 className="size-5 shrink-0 text-muted" aria-hidden />
+        <Link2 className="size-[18px] shrink-0 text-faint" aria-hidden />
         <input
           id={id}
           name="url"
@@ -124,20 +120,20 @@ export function PasteLinkForm({
           aria-describedby={hint ? `${id}-hint` : undefined}
           aria-invalid={hint ? true : undefined}
           className={cn(
-            "min-w-0 flex-1 bg-transparent py-3 text-base font-medium text-ink placeholder:text-faint outline-none focus:outline-none",
-            size === "lg" && "sm:text-lg",
+            "min-w-0 flex-1 bg-transparent py-2.5 text-base text-ink placeholder:text-faint outline-none focus:outline-none",
+            size === "lg" && "sm:text-[17px]",
           )}
         />
         <button
           type="submit"
           disabled={busy}
           className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 rounded-2xl border-2 border-ink bg-volt font-bold text-ink transition hover:bg-volt-2 active:scale-[0.97] disabled:opacity-70",
-            size === "lg" ? "h-12 px-4 text-base sm:h-13 sm:px-6" : "h-11 px-4 text-[15px]",
+            "inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-ink font-semibold text-paper transition hover:bg-ink-3 active:scale-[0.97] disabled:opacity-70",
+            size === "lg" ? "h-12 px-4 text-[15px] sm:px-5" : "h-10 px-4 text-[15px]",
           )}
         >
           Track<span className="hidden sm:inline"> it</span>
-          <ArrowRight className={cn("size-5 transition-transform group-focus-within:translate-x-0.5", busy && "animate-pulse")} aria-hidden />
+          <ArrowRight className={cn("size-4 transition-transform group-focus-within:translate-x-0.5", busy && "animate-pulse")} aria-hidden />
         </button>
       </div>
 
@@ -148,14 +144,14 @@ export function PasteLinkForm({
       ) : null}
 
       {canPaste || demoUrl ? (
-        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           {canPaste ? (
             <button
               type="button"
               onClick={pasteFromClipboard}
               className={cn(
-                "inline-flex h-10 items-center gap-1.5 rounded-full border-2 px-3 text-[13px] font-semibold transition sm:px-3.5 sm:text-sm",
-                dark ? "border-paper/25 text-paper hover:border-paper/60" : "border-ink/15 bg-card/60 hover:border-ink",
+                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors",
+                dark ? "border-paper/25 text-paper hover:border-paper/60" : "border-line-strong bg-card/70 text-ink/80 hover:border-ink/40 hover:text-ink",
               )}
             >
               <ClipboardPaste className="size-4" aria-hidden /> Paste from clipboard
@@ -169,8 +165,8 @@ export function PasteLinkForm({
                 go(demoUrl);
               }}
               className={cn(
-                "inline-flex h-10 items-center gap-1.5 rounded-full border-2 px-3 text-[13px] font-semibold transition sm:px-3.5 sm:text-sm",
-                dark ? "border-paper/25 text-paper hover:border-paper/60" : "border-ink/15 bg-card/60 hover:border-ink",
+                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors",
+                dark ? "border-paper/25 text-paper hover:border-paper/60" : "border-line-strong bg-card/70 text-ink/80 hover:border-ink/40 hover:text-ink",
               )}
             >
               <Sparkles className="size-4" aria-hidden /> Try a demo link

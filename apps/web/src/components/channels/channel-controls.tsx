@@ -111,7 +111,7 @@ export function PushNudgeButton({
   push,
 }: {
   className?: string;
-  variant?: "outline" | "volt";
+  variant?: "outline" | "volt" | "primary";
   /** Share the parent's push state (so it can hide itself on the same answer). */
   push?: ReturnType<typeof usePush>;
 }) {
@@ -129,7 +129,7 @@ export function PushNudgeButton({
   }
   if (state === "denied" || state === "needs-install") {
     // Nothing to click: explain how to fix it instead of showing a dead button.
-    return <p className={cn("max-w-xs text-sm opacity-75", className)}>{pushStateCopy(state)}</p>;
+    return <p className={cn("max-w-xs text-sm text-muted", className)}>{pushStateCopy(state)}</p>;
   }
   return (
     <Button
@@ -139,7 +139,7 @@ export function PushNudgeButton({
       loading={busy}
       onClick={() => void enable()}
     >
-      <BellRing className="size-4" aria-hidden /> Enable browser alerts
+      <BellRing aria-hidden /> Enable browser alerts
     </Button>
   );
 }
@@ -223,7 +223,7 @@ export function TelegramNudgeButton({ className }: { className?: string }) {
   }
   return (
     <Button variant="outline" size="md" className={className} loading={busy} onClick={() => void connect()}>
-      <Send className="size-4" aria-hidden /> {waiting ? "Waiting for Telegram…" : "Connect Telegram"}
+      <Send aria-hidden /> {waiting ? "Waiting for Telegram…" : "Connect Telegram"}
     </Button>
   );
 }

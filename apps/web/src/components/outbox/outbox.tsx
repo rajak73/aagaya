@@ -27,7 +27,7 @@ import { useNow } from "@/lib/hooks";
 import { channelLabel, cn, formatDateTime, formatTime, timeAgo } from "@/lib/utils";
 import { LogoMark } from "@/components/brand/logo";
 import { InboxItem } from "@/components/inbox";
-import { LiveDot } from "@/components/ui/bits";
+import { Badge, LiveDot } from "@/components/ui/bits";
 import { Button, LinkButton } from "@/components/ui/button";
 
 const CHANNELS: { id: NotificationChannel | "all"; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -42,7 +42,7 @@ const CHANNELS: { id: NotificationChannel | "all"; label: string; icon: React.Co
 const CHANNEL_TONE: Record<NotificationChannel, string> = {
   whatsapp: "bg-wa text-white",
   telegram: "bg-sky text-white",
-  webpush: "bg-volt text-ink",
+  webpush: "bg-ink text-volt",
   email: "bg-ink text-paper",
   inapp: "bg-paper-2 text-ink",
 };
@@ -56,7 +56,7 @@ function Img({ src, className }: { src: string | null; className?: string }) {
 function WhatsAppPreview({ n }: { n: OutboxItemDTO }) {
   const time = formatTime(n.sentAt ?? n.createdAt);
   return (
-    <div className="overflow-hidden rounded-2xl border-2 border-ink">
+    <div className="overflow-hidden rounded-2xl border border-line">
       <div className="flex items-center gap-2.5 bg-[#0b5f54] px-3 py-2.5 text-white">
         <ChevronLeft className="size-4 opacity-80" aria-hidden />
         <span className="grid size-8 place-items-center rounded-full bg-paper">
@@ -99,7 +99,7 @@ function WhatsAppPreview({ n }: { n: OutboxItemDTO }) {
 
 function TelegramPreview({ n }: { n: OutboxItemDTO }) {
   return (
-    <div className="overflow-hidden rounded-2xl border-2 border-ink bg-gradient-to-br from-[#a7c7a0] via-[#c7d9a6] to-[#88b7a8] p-3">
+    <div className="overflow-hidden rounded-2xl border border-line bg-gradient-to-br from-[#a7c7a0] via-[#c7d9a6] to-[#88b7a8] p-3">
       <div className="max-w-[92%] overflow-hidden rounded-2xl rounded-bl-md bg-white shadow-sm sm:max-w-sm">
         {n.imageUrl ? <Img src={n.imageUrl} className="aspect-[16/10] bg-paper-2" /> : null}
         <div className="px-3 pt-2 pb-1.5 text-[14px] leading-snug text-ink">
@@ -125,7 +125,7 @@ function TelegramPreview({ n }: { n: OutboxItemDTO }) {
 
 function PushPreview({ n }: { n: OutboxItemDTO }) {
   return (
-    <div className="rounded-2xl border-2 border-ink bg-[linear-gradient(135deg,#2b2a26,#121210)] p-3 sm:p-4">
+    <div className="rounded-2xl border border-line bg-[linear-gradient(135deg,#2b2a26,#121210)] p-3 sm:p-4">
       <a
         href={n.url ?? undefined}
         target="_blank"
@@ -153,8 +153,8 @@ function PushPreview({ n }: { n: OutboxItemDTO }) {
 
 function EmailPreview({ n }: { n: OutboxItemDTO }) {
   return (
-    <div className="overflow-hidden rounded-2xl border-2 border-ink bg-card">
-      <div className="space-y-0.5 border-b-2 border-ink/10 bg-paper px-4 py-3 text-[13px]">
+    <div className="overflow-hidden rounded-2xl border border-line bg-card">
+      <div className="space-y-0.5 border-b border-line bg-paper px-4 py-3 text-[13px]">
         <p>
           <span className="text-muted">From</span> <b>AaGaya</b> <span className="text-muted">&lt;alerts@aagaya.in&gt;</span>
         </p>
@@ -166,14 +166,14 @@ function EmailPreview({ n }: { n: OutboxItemDTO }) {
       <div className="p-4">
         <div className="mx-auto max-w-sm text-center">
           <span className="display text-2xl">Aa gaya!</span>
-          {n.imageUrl ? <Img src={n.imageUrl} className="mt-3 aspect-[16/10] rounded-xl border-2 border-ink bg-paper-2" /> : null}
+          {n.imageUrl ? <Img src={n.imageUrl} className="mt-3 aspect-[16/10] rounded-xl border border-line bg-paper-2" /> : null}
           <p className="mt-3 text-[14px] leading-relaxed text-ink/80">{n.body}</p>
           {n.url ? (
             <a
               href={n.url}
               target="_blank"
               rel="noopener"
-              className="mt-4 inline-flex rounded-xl border-2 border-ink bg-volt px-5 py-2.5 text-sm font-bold shadow-hard-sm"
+              className="mt-4 inline-flex rounded-xl border-2 border-ink bg-volt px-5 py-2.5 text-sm font-bold shadow-key"
             >
               Buy now →
             </a>
@@ -193,7 +193,7 @@ function StatusPill({ status }: { status: OutboxItemDTO["status"] }) {
         : status === "pending"
           ? "bg-[#fff4d1] text-[#8a5a00] border-[#e8a317]/50"
           : "bg-paper-2 text-muted border-ink/15";
-  return <span className={cn("rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tracking-wider uppercase", tone)}>{status}</span>;
+  return <span className={cn("inline-flex h-5 items-center rounded-md border px-1.5 font-mono text-[10px] font-medium tracking-wider uppercase", tone)}>{status}</span>;
 }
 
 function OutboxRow({ n, now, isNew }: { n: OutboxItemDTO; now: number; isNew: boolean }) {
@@ -205,21 +205,21 @@ function OutboxRow({ n, now, isNew }: { n: OutboxItemDTO; now: number; isNew: bo
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: "spring", stiffness: 320, damping: 28 }}
       className={cn(
-        "grid gap-4 rounded-[28px] border-2 bg-card p-4 sm:grid-cols-[220px_1fr] sm:p-5",
-        isNew ? "border-ink shadow-hard-volt ring-2 ring-ink" : "border-ink/15",
+        "grid gap-4 rounded-2xl border bg-card p-4 sm:grid-cols-[220px_1fr] sm:p-5",
+        isNew ? "border-ink shadow-e2" : "border-line shadow-e1",
       )}
     >
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center gap-2">
-          <span className={cn("grid size-9 place-items-center rounded-xl border-2 border-ink", CHANNEL_TONE[n.channel])}>
+          <span className={cn("grid size-9 place-items-center rounded-xl", CHANNEL_TONE[n.channel])}>
             <Icon className="size-4" aria-hidden />
           </span>
           <div className="leading-tight">
-            <p className="font-bold">{channelLabel(n.channel)}</p>
+            <p className="font-semibold">{channelLabel(n.channel)}</p>
             <p className="font-mono text-[11px] text-muted">#{n.id}</p>
           </div>
           {isNew ? (
-            <span className="ml-auto rounded-md border-2 border-ink bg-volt px-1.5 text-[10px] font-black tracking-wider uppercase sm:ml-2">new</span>
+            <Badge tone="volt" className="ml-auto sm:ml-2">New</Badge>
           ) : null}
         </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
@@ -283,11 +283,11 @@ function ChannelChips({
   }, [measure]);
 
   return (
-    <div className="relative -mx-4 mt-8 sm:mx-0">
+    <div className="relative -mx-5 mt-8 sm:mx-0">
       <div
         ref={ref}
         onScroll={measure}
-        className="no-scrollbar flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pb-1 sm:px-0"
+        className="no-scrollbar flex snap-x scroll-px-5 gap-2 overflow-x-auto px-5 pb-1 sm:px-0"
         role="tablist"
         aria-label="Filter by channel"
       >
@@ -302,12 +302,12 @@ function ChannelChips({
               e.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
             }}
             className={cn(
-              "inline-flex h-11 shrink-0 snap-start items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-semibold transition",
-              filter === id ? "border-ink bg-ink text-paper" : "border-ink/15 bg-card hover:border-ink",
+              "inline-flex h-10 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold transition-colors",
+              filter === id ? "border-ink bg-ink text-paper" : "border-line-strong bg-card hover:border-ink/40",
             )}
           >
             <Icon className="size-4" aria-hidden /> {label}
-            <span className={cn("font-mono text-xs", filter === id ? "text-volt" : "text-muted")}>{counts[id] ?? 0}</span>
+            <span className={cn("text-xs tabular-nums", filter === id ? "text-volt" : "text-faint")}>{counts[id] ?? 0}</span>
           </button>
         ))}
       </div>
@@ -356,26 +356,26 @@ export function Outbox() {
   const notAvailable = isApiError(error, "NOT_FOUND");
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+    <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-6 sm:py-12 lg:px-8">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-card px-3 py-1 text-[13px] font-semibold">
-            {paused ? <span className="size-2.5 rounded-full bg-faint" aria-hidden /> : <LiveDot />}
+          <p className="eyebrow flex items-center gap-2">
+            {paused ? <span className="size-2 rounded-full bg-faint" aria-hidden /> : <LiveDot tone="mint" pulse />}
             {paused ? "Paused" : "Live · every 2.5s"}
           </p>
-          <h1 className="display mt-4 text-6xl sm:text-7xl">Dev outbox</h1>
-          <p className="mt-2 max-w-2xl text-ink/70">
+          <h1 className="display mt-2 text-[36px] sm:text-5xl">Dev outbox</h1>
+          <p className="mt-3 max-w-2xl text-[15px] text-muted">
             Every message AaGaya &ldquo;sent&rdquo;, rendered the way each channel would show it. Channels without real
             credentials land here instead of being delivered — perfect for demos.
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
           <Button variant="outline" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
-            {paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
+            {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
             {paused ? "Resume" : "Pause"}
           </Button>
-          <LinkButton href="/demo-store" variant="volt">
-            <Store className="size-4" aria-hidden /> Demo store
+          <LinkButton href="/demo-store" variant="primary">
+            <Store aria-hidden /> Demo store
           </LinkButton>
         </div>
       </div>
@@ -384,40 +384,47 @@ export function Outbox() {
 
       <div className="mt-6">
         {notAvailable ? (
-          <div className="rounded-[28px] border-2 border-ink bg-card p-8 text-center">
-            <p className="display text-4xl">Outbox is dev-only</p>
-            <p className="mt-2 text-muted">Dev tools are off on this server, so there&apos;s no outbox to show.</p>
+          <div className="surface rounded-2xl p-8 text-center">
+            <p className="text-xl font-semibold tracking-[-0.015em]">Outbox is dev-only</p>
+            <p className="mt-1.5 text-muted">Dev tools are off on this server, so there&apos;s no outbox to show.</p>
           </div>
         ) : isLoading ? (
           <ul className="space-y-4" aria-busy>
             {[0, 1, 2].map((i) => (
-              <li key={i} className="skeleton h-48 rounded-[28px]" />
+              <li key={i} className="skeleton h-48 rounded-2xl" />
             ))}
           </ul>
         ) : error && !data ? (
-          <div className="rounded-[28px] border-2 border-ink bg-card p-8 text-center">
-            <p className="display text-4xl">Outbox unreachable</p>
-            <p className="mt-2 text-muted">Couldn&apos;t load messages. We&apos;ll keep retrying.</p>
+          <div className="surface rounded-2xl p-8 text-center">
+            <p className="text-xl font-semibold tracking-[-0.015em]">Outbox unreachable</p>
+            <p className="mt-1.5 text-muted">Couldn&apos;t load messages. We&apos;ll keep retrying.</p>
           </div>
         ) : shown.length === 0 ? (
-          <div className="rounded-[32px] border-2 border-dashed border-ink/40 bg-card px-6 py-12 text-center">
-            <div className="mx-auto grid size-16 -rotate-6 place-items-center rounded-2xl border-2 border-ink bg-volt shadow-hard">
-              <Send className="size-7" aria-hidden />
+          <div className="surface rounded-2xl px-6 py-12 text-center sm:py-16">
+            <div className="mx-auto grid size-12 place-items-center rounded-xl bg-ink text-volt">
+              <Send className="size-5" aria-hidden />
             </div>
-            <h2 className="display mt-6 text-4xl sm:text-5xl">{filter === "all" ? "Nothing sent yet" : "Nothing on this channel yet"}</h2>
-            <ol className="mx-auto mt-5 max-w-md space-y-2 text-left text-[15px] text-ink/75">
-              <li>
-                <b className="text-ink">1.</b> Open the{" "}
-                <Link href="/demo-store" className="font-semibold text-ink underline decoration-volt decoration-[3px] underline-offset-4">
-                  demo store
-                </Link>{" "}
-                and track a sold-out size.
+            <h2 className="mt-5 text-xl font-semibold tracking-[-0.015em]">{filter === "all" ? "Nothing sent yet" : "Nothing on this channel yet"}</h2>
+            <ol className="mx-auto mt-5 max-w-md space-y-2.5 text-left text-[15px] text-muted">
+              <li className="flex gap-3">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-paper-2 text-xs font-semibold text-ink tabular-nums">1</span>
+                <span>
+                  Open the{" "}
+                  <Link href="/demo-store" className="font-semibold text-ink underline decoration-ink/30 underline-offset-4 hover:decoration-ink">
+                    demo store
+                  </Link>{" "}
+                  and track a sold-out size.
+                </span>
               </li>
-              <li>
-                <b className="text-ink">2.</b> In <b className="text-ink">Store admin</b>, flip that size back in stock.
+              <li className="flex gap-3">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-paper-2 text-xs font-semibold text-ink tabular-nums">2</span>
+                <span>
+                  In <b className="font-semibold text-ink">Store admin</b>, flip that size back in stock.
+                </span>
               </li>
-              <li>
-                <b className="text-ink">3.</b> Keep this tab open — the alert drops in here within seconds.
+              <li className="flex gap-3">
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-paper-2 text-xs font-semibold text-ink tabular-nums">3</span>
+                <span>Keep this tab open — the alert drops in here within seconds.</span>
               </li>
             </ol>
           </div>

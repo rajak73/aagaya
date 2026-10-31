@@ -1,25 +1,28 @@
 import { ArrowRight } from "lucide-react";
-import { Sticker } from "@/components/ui/bits";
+import { SectionLabel } from "@/components/ui/bits";
 import { LinkButton } from "@/components/ui/button";
 
 export function NotFoundView() {
   return (
-    <div className="bg-dots flex flex-1 items-center">
-      <div className="mx-auto w-full max-w-3xl px-4 py-20 text-center sm:px-6 sm:py-28">
-        <Sticker tone="hot" rotate={-5}>
-          Size not found
-        </Sticker>
-        <h1 className="display mt-6 text-[110px] leading-[0.85] sm:text-[180px]">404</h1>
-        <p className="display mt-2 text-4xl sm:text-5xl">Yeh page sold out hai.</p>
-        <p className="mx-auto mt-4 max-w-md text-lg text-ink/70">
+    <div className="flex flex-1 items-center">
+      <div className="mx-auto w-full max-w-3xl px-5 py-20 text-center sm:px-6 sm:py-28">
+        <SectionLabel>Error 404 · size not found</SectionLabel>
+        <p aria-hidden className="display mt-5 text-[120px] leading-[0.85] text-ink sm:text-[176px]">
+          <span className="relative inline-block">
+            <span className="absolute inset-x-[-0.08em] top-[0.18em] bottom-[0.04em] -z-0 -rotate-2 rounded-[0.06em] bg-volt" />
+            <span className="relative">404</span>
+          </span>
+        </p>
+        <h1 className="mt-6 text-2xl font-semibold tracking-[-0.02em] sm:text-[28px]">Yeh page sold out hai.</h1>
+        <p className="mx-auto mt-2 max-w-md text-[17px] leading-7 text-muted">
           And unlike sneakers, it&apos;s not coming back. Let&apos;s get you somewhere useful.
         </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
+        <div className="mx-auto mt-8 flex max-w-xs flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center">
           <LinkButton href="/" variant="volt" size="lg">
-            Track a product <ArrowRight className="size-5" aria-hidden />
+            Go home <ArrowRight aria-hidden />
           </LinkButton>
-          <LinkButton href="/dashboard" variant="outline" size="lg">
-            My watchlist
+          <LinkButton href="/demo-store" variant="outline" size="lg">
+            Try the demo store
           </LinkButton>
         </div>
       </div>

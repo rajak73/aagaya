@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { RefreshCw } from "lucide-react";
-import { Sticker } from "@/components/ui/bits";
+import { SectionLabel } from "@/components/ui/bits";
 import { Button, LinkButton } from "@/components/ui/button";
 
 export function ErrorView({ error, retry }: { error: unknown; retry: () => void }) {
@@ -12,17 +12,15 @@ export function ErrorView({ error, retry }: { error: unknown; retry: () => void 
   const digest = error instanceof Error && "digest" in error ? String((error as Error & { digest?: string }).digest ?? "") : "";
   return (
     <div className="flex flex-1 items-center">
-      <div className="mx-auto w-full max-w-xl px-4 py-20 text-center sm:px-6">
-        <Sticker tone="hot" rotate={4}>
-          Oops
-        </Sticker>
-        <h1 className="display mt-6 text-5xl sm:text-6xl">Kuch toh gadbad hai</h1>
-        <p className="mt-3 text-lg text-ink/70">
+      <div className="mx-auto w-full max-w-xl px-5 py-20 text-center sm:px-6 sm:py-28">
+        <SectionLabel>Something broke</SectionLabel>
+        <h1 className="display mt-4 text-[40px] sm:text-[56px]">Kuch toh gadbad hai</h1>
+        <p className="mx-auto mt-4 max-w-md text-[17px] leading-7 text-muted">
           Something broke while loading this page. It&apos;s us, not you. Try again — your watches are safe.
         </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
+        <div className="mx-auto mt-8 flex max-w-xs flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center">
           <Button variant="volt" size="lg" onClick={() => retry()}>
-            <RefreshCw className="size-5" aria-hidden /> Try again
+            <RefreshCw aria-hidden /> Try again
           </Button>
           <LinkButton href="/" variant="outline" size="lg">
             Go home

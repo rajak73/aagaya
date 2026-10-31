@@ -24,6 +24,7 @@ function loginReason(next: string): string {
   const path = next.split(/[?#]/)[0]!;
   if (path === "/dashboard/settings") return "Log in to manage your alerts";
   if (path === "/dashboard" || path.startsWith("/dashboard/")) return "Log in to see your watchlist";
+  if (path === "/admin/waitlist") return "Log in to open the waitlist dashboard";
   if (path === "/admin" || path.startsWith("/admin/")) return "Log in to open the ops dashboard";
   if (path.startsWith("/track")) return "Log in to finish setting up your alert";
   return "Log in to continue";

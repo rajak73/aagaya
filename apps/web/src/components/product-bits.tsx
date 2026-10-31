@@ -19,14 +19,13 @@ export function StoreBadge({
   return (
     <span
       className={cn(
-        "inline-flex max-w-full items-center gap-1.5 rounded-full border-2 border-ink font-bold whitespace-nowrap",
-        size === "xs" ? "py-0.5 pr-2 pl-0.5 text-[11px]" : "py-0.5 pr-2.5 pl-0.5 text-xs",
-        "bg-card",
+        "inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-card font-semibold whitespace-nowrap text-ink",
+        size === "xs" ? "h-6 pr-2 pl-0.5 text-xs" : "h-7 pr-2.5 pl-1 text-[13px]",
         className,
       )}
     >
       <span
-        className={cn("grid shrink-0 place-items-center rounded-full font-black", size === "xs" ? "size-4 text-[8px]" : "size-5 text-[9px]")}
+        className={cn("grid shrink-0 place-items-center rounded-full font-bold", size === "xs" ? "size-5 text-[8px]" : "size-5 text-[9px]")}
         style={{ backgroundColor: bg, color: fg }}
         aria-hidden
       >
@@ -54,26 +53,19 @@ export function Price({
     <span className={cn("inline-flex flex-wrap items-baseline gap-x-2 gap-y-1", className)}>
       <span
         className={cn(
-          "font-bold tracking-tight tabular-nums",
-          size === "lg" ? "text-3xl" : size === "md" ? "text-xl" : "text-base",
+          "font-bold tracking-[-0.015em] tabular-nums",
+          size === "lg" ? "text-[28px] leading-8" : size === "md" ? "text-xl" : "text-base",
         )}
       >
         {formatPaise(pricePaise)}
       </span>
       {off ? (
         <>
-          <span className={cn("text-muted line-through tabular-nums", size === "sm" ? "text-xs" : "text-sm")}>
+          <span className={cn("text-faint line-through tabular-nums", size === "sm" ? "text-xs" : "text-sm")}>
             <span className="sr-only">MRP </span>
             {formatPaise(mrpPaise)}
           </span>
-          <span
-            className={cn(
-              "rounded-md border-2 border-ink bg-volt px-1.5 font-bold text-ink",
-              size === "sm" ? "text-[10px]" : "text-xs",
-            )}
-          >
-            {off}% OFF
-          </span>
+          <span className={cn("font-semibold text-mint-ink tabular-nums", size === "sm" ? "text-xs" : "text-sm")}>{off}% off</span>
         </>
       ) : null}
     </span>

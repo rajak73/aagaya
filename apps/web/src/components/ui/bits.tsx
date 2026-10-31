@@ -127,14 +127,19 @@ export function Chip({
       disabled={disabled}
       {...rest}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:opacity-50",
-        size === "md" ? "h-10 px-4 text-[14px]" : "h-9 px-3 text-[13px]",
-        pressed ? "border-ink bg-volt pl-3 text-ink" : "border-line-strong bg-card text-ink hover:border-ink/40",
+        "relative inline-flex items-center justify-center gap-1.5 rounded-full border font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:opacity-50",
+        size === "md" ? "h-10 px-4 text-[14px]" : "h-9 px-3.5 text-[13px]",
+        pressed ? "border-ink bg-volt text-ink" : "border-line-strong bg-card text-ink hover:border-ink/40",
         className,
       )}
     >
-      {pressed ? <Check className="size-4" strokeWidth={2.75} aria-hidden /> : null}
       {children}
+      {/* Corner check: a non-colour cue that doesn't change the chip's width (no reflow on tap). */}
+      {pressed ? (
+        <span className="absolute -top-1.5 -right-1 grid size-[18px] place-items-center rounded-full bg-ink text-volt ring-2 ring-card" aria-hidden>
+          <Check className="size-3" strokeWidth={3.5} />
+        </span>
+      ) : null}
     </button>
   );
 }

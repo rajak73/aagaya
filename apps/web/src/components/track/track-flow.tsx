@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import { formatPaise, maskPhone, productDisplayName, type WatchStatus } from "@aagaya/shared";
 import { OtpLogin } from "@/components/auth/otp-login";
-import { PushNudgeButton, TelegramNudgeButton } from "@/components/channels/channel-controls";
+import { pushNudgeVisible, PushNudgeButton, TelegramNudgeButton, usePush } from "@/components/channels/channel-controls";
+import { GuestButton, OrDivider } from "@/components/auth/guest-button";
 import { PasteLinkForm } from "@/components/paste-link-form";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
 import { Badge, Chip, LiveDot } from "@/components/ui/bits";
@@ -31,7 +32,7 @@ import { api, ApiClientError, isApiError, keys } from "@/lib/api";
 import { celebrate } from "@/lib/confetti";
 import type { ProductDTO, StoreDTO, UserDTO, VariantDTO, WatchDTO } from "@/lib/contracts";
 import { hostOf, LOADING_LINES, resolveErrorCopy } from "@/lib/copy";
-import { useDevTools } from "@/lib/app-config";
+import { useDevTools, useWaitlistMode } from "@/lib/app-config";
 import { useChannels, useMe, useNow, useWatches } from "@/lib/hooks";
 import { sizeList, sizePhrase } from "@/lib/product";
 import { useOnLoggedIn } from "@/lib/session-client";
@@ -104,9 +105,23 @@ function ResolveLoading({ url }: { url: string }) {
 
 function ResolveError({ error, url, onRetry, retrying }: { error: unknown; url: string; onRetry: () => void; retrying: boolean }) {
   const code = error instanceof ApiClientError ? error.code : "INTERNAL";
-  if (code === "WAITLIST_ONLY") return <WaitlistOnlyView url={url} />;
-  return <ResolveErrorCard code={code} error={error} url={url} onRetry={onRetry} retrying={retrying} />;
+  return <ResolveErrorRouter code={code} error={error} url={url} onRetry={onRetry} retrying={retrying} />;
 }
+
+/** Pre-launch, a real-store link (supported or not) becomes a waitlist sign-up, not an error. */
+function ResolveErrorRouter(props: {
+  code: ApiClientError["code"];
+  error: unknown;
+  url: string;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
+  const waitlist = useWaitlistMode();
+  const { code, url } = props;
+  if (code === "WAITLIST_ONLY" || (waitlist && code === "UNSUPPORTED_STORE")) return <WaitlistOnlyView url={url} />;
+  return <ResolveErrorCard {...props} />;
+}
+
 
 function ResolveErrorCard({
   code,
@@ -213,6 +228,10 @@ function channelsFor(user: UserDTO | null) {
 function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[] }) {
   const { user } = useMe();
   const { data: channels } = useChannels();
+  const push = usePush();
+  const telegramOffer = !user?.isGuest && Boolean(channels?.telegram || channels?.telegramBotUsername) && !user?.telegramLinked;
+  // Only offer "even faster" when there's a channel this browser can actually add.
+  const showFaster = (pushNudgeVisible(push.state) && push.state !== "on") || telegramOffer;
   const demoId = product.store.adapter === "demo" ? demoIdFromUrl(product.url) : null;
   const via = channelsFor(user);
   const devTools = useDevTools();
@@ -227,7 +246,7 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
         className="relative overflow-hidden rounded-3xl border-2 border-ink bg-volt p-6 shadow-hard sm:p-9"
       >
         <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-ink px-3 text-[13px] font-semibold text-volt">
-          <BellRing className="size-3.5" aria-hidden /> Watch on
+          <BellRing className="size-3.5" aria-hidden /> Watching
         </span>
         <h1 className="display mt-5 text-[44px] sm:text-[64px]" tabIndex={-1}>
           Done! Hum bata denge jab aa jaye.
@@ -260,22 +279,28 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
         </p>
       </motion.div>
 
-      <motion.section
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.25 }}
-        className="surface mt-4 rounded-2xl p-5 sm:p-6"
-        aria-labelledby="faster-title"
-      >
-        <h2 id="faster-title" className="text-lg leading-6 font-semibold tracking-[-0.01em]">
-          Want it even faster?
-        </h2>
-        <p className="mt-1 text-[15px] leading-[22px] text-muted">Restocks sell out in minutes. Add a second channel so you never miss the ping.</p>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <PushNudgeButton />
-          {channels?.telegram || channels?.telegramBotUsername ? <TelegramNudgeButton /> : null}
-        </div>
-      </motion.section>
+      {showFaster ? (
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.25 }}
+          className="surface mt-4 rounded-2xl p-5 sm:p-6"
+          aria-labelledby="faster-title"
+        >
+          <h2 id="faster-title" className="text-lg leading-6 font-semibold tracking-[-0.01em]">
+            Want it even faster?
+          </h2>
+          <p className="mt-1 text-[15px] leading-[22px] text-muted">
+            {user?.isGuest
+              ? "Restocks sell out in minutes. Turn on browser alerts so the ping reaches you even with this tab closed."
+              : "Restocks sell out in minutes. Add a second channel so you never miss the ping."}
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <PushNudgeButton push={push} />
+            {telegramOffer ? <TelegramNudgeButton /> : null}
+          </div>
+        </motion.section>
+      ) : null}
 
       {demoId ? (
         <motion.section
@@ -305,14 +330,26 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
         </motion.section>
       ) : null}
 
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <LinkButton href="/dashboard" variant="primary" size="lg" className="sm:flex-1">
-          See my watchlist
-        </LinkButton>
-        <LinkButton href="/#track" variant="outline" size="lg" className="sm:flex-1">
-          Track another product
-        </LinkButton>
-      </div>
+      {/* One primary action: the demo's next step (store admin), otherwise the watchlist. */}
+      {demoId ? (
+        <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-1">
+          <Link href="/dashboard" className="inline-flex min-h-11 items-center gap-1.5 text-[15px] font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
+            See my watchlist <ArrowRight className="size-4" aria-hidden />
+          </Link>
+          <Link href="/demo-store" className="inline-flex min-h-11 items-center text-[15px] font-semibold text-muted hover:text-ink">
+            Watch another demo product
+          </Link>
+        </div>
+      ) : (
+        <div className="mt-6 flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-5">
+          <LinkButton href="/dashboard" variant="primary" size="lg">
+            See my watchlist <ArrowRight aria-hidden />
+          </LinkButton>
+          <Link href="/track" className="inline-flex min-h-11 items-center justify-center text-[15px] font-semibold text-muted hover:text-ink">
+            Track another product
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
@@ -321,6 +358,7 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
 
 export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes?: string[] }) {
   const { user } = useMe();
+  const { data: channelsData } = useChannels();
   const { mutate: globalMutate } = useSWRConfig();
   const onLoggedIn = useOnLoggedIn();
   const now = useNow();
@@ -425,6 +463,20 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
       return;
     }
     void createWatches();
+  };
+
+  const isDemo = product?.store.adapter === "demo";
+  const guestFirst = isDemo && channelsData?.otp === false;
+  const afterOtp = async (u: UserDTO) => {
+    await onLoggedIn(u);
+    setLoginOpen(false);
+    toast(`Welcome${u.name ? `, ${u.name}` : ""}! 👋`);
+    await createWatches();
+  };
+  const afterGuest = async () => {
+    setLoginOpen(false);
+    toast("You're in as a guest 👋");
+    await createWatches();
   };
 
   if (isLoading && !product) return <ResolveLoading url={url} />;
@@ -665,16 +717,45 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
         title="Ek last step"
-        description="Log in with your WhatsApp number so we know where to send the alert."
+        description={
+          guestFirst
+            ? "Try it as a guest: alerts land in your AaGaya inbox and as browser pop-ups."
+            : "Log in with your WhatsApp number so we know where to send the alert."
+        }
       >
-        <OtpLogin
-          onSuccess={async (u) => {
-            await onLoggedIn(u);
-            setLoginOpen(false);
-            toast(`Welcome${u.name ? `, ${u.name}` : ""}! 👋`);
-            await createWatches();
-          }}
-        />
+        {guestFirst ? (
+          <div>
+            <GuestButton size="xl" className="w-full" onDone={afterGuest}>
+              Continue as guest <ArrowRight aria-hidden />
+            </GuestButton>
+            <p className="mt-3 text-center text-[13px] leading-[18px] text-muted">
+              WhatsApp alerts open at launch.{" "}
+              <Link href="/#join" className="font-semibold text-ink underline decoration-ink/25 underline-offset-4">
+                Join the waitlist
+              </Link>{" "}
+              to be first.
+            </p>
+            <details className="group mt-5 border-t border-line pt-3">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-1.5 text-[13px] font-semibold text-muted hover:text-ink">
+                Have a login code? Log in with your number
+              </summary>
+              <div className="pt-3">
+                <OtpLogin onSuccess={afterOtp} />
+              </div>
+            </details>
+          </div>
+        ) : (
+          <>
+            <OtpLogin onSuccess={afterOtp} />
+            {isDemo ? (
+              <>
+                <OrDivider className="my-5" />
+                <GuestButton variant="outline" size="lg" className="w-full" onDone={afterGuest} />
+                <p className="mt-2 text-center text-[12px] leading-4 text-faint">Demo store only. Alerts in-app and as browser push.</p>
+              </>
+            ) : null}
+          </>
+        )}
       </Sheet>
     </div>
   );

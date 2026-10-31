@@ -8,7 +8,7 @@ import { keys } from "@/lib/api";
 import type { ProductPageDTO } from "@/lib/contracts";
 import { useNow } from "@/lib/hooks";
 import { productDisplayName } from "@aagaya/shared";
-import { eventGroupCopy, groupEvents, isSoldOut, restockInsightLine } from "@/lib/product";
+import { eventGroupCopy, groupEvents, isSoldOut, restockGapLabel, restockInsightLine } from "@/lib/product";
 import { cn, formatDateTime, plural, timeAgo, trackHref } from "@/lib/utils";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
 import { LiveDot } from "@/components/ui/bits";
@@ -39,12 +39,11 @@ function ShareButton({ title }: { title: string }) {
   );
 }
 
+/** History dots: each ≥3:1 on paper. Mint (darker than the fill mint) = back / new, warm grey = gone, ink = price. */
 const TONE_DOT: Record<string, string> = {
-  volt: "bg-volt",
   ink: "bg-ink",
-  mint: "bg-mint",
-  hot: "bg-hot",
-  muted: "bg-line-strong",
+  mint: "bg-[#12955a]",
+  muted: "bg-[#7f7866]",
 };
 
 export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
@@ -62,13 +61,15 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
   const groups = groupEvents(history, variantOrder);
 
   const lastRestock = restockInsight.lastRestockAt ? timeAgo(restockInsight.lastRestockAt, now) : null;
+  const gap = restockGapLabel(restockInsight.avgDaysBetweenRestocks);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-6 sm:px-6 sm:py-12 lg:px-8">
       <div className="grid gap-8 lg:grid-cols-[1fr_1.05fr] lg:gap-14">
         {/* image */}
         <div className="lg:sticky lg:top-24 lg:self-start">
-          <div className="relative">
+          {/* Below lg the image would fill a 720px tablet column and push the sizes off-screen. */}
+          <div className="relative mx-auto w-full max-w-[440px] lg:max-w-none">
             <ProductImage
               src={product.imageUrl}
               alt={product.title}
@@ -203,18 +204,20 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
                 </p>
               </div>
               <dl className="mt-4 grid grid-cols-3 divide-x divide-line border-t border-line">
-                <div className="px-5 py-4">
+                <div className="min-w-0 px-4 py-4 sm:px-5">
                   <dt className="text-xs text-muted">Restocks</dt>
-                  <dd className="mt-1 text-xl font-semibold tabular-nums">{restockInsight.totalRestocks}</dd>
+                  <dd className="mt-1 text-[15px] leading-5 font-semibold tabular-nums sm:text-xl sm:leading-7">{restockInsight.totalRestocks}</dd>
                 </div>
-                <div className="min-w-0 px-5 py-4">
+                <div className="min-w-0 px-4 py-4 sm:px-5">
                   <dt className="text-xs text-muted">Last restock</dt>
-                  <dd className={cn("mt-1 truncate text-xl font-semibold", !lastRestock && "text-faint")}>{lastRestock ?? "—"}</dd>
+                  <dd className={cn("mt-1 text-[15px] leading-5 font-semibold text-balance sm:text-xl sm:leading-7", !lastRestock && "text-faint")}>
+                    {lastRestock ?? "—"}
+                  </dd>
                 </div>
-                <div className="px-5 py-4">
+                <div className="min-w-0 px-4 py-4 sm:px-5">
                   <dt className="text-xs text-muted">Typical gap</dt>
-                  <dd className={cn("mt-1 text-xl font-semibold tabular-nums", restockInsight.avgDaysBetweenRestocks === null && "text-faint")}>
-                    {restockInsight.avgDaysBetweenRestocks === null ? "—" : `${restockInsight.avgDaysBetweenRestocks}d`}
+                  <dd className={cn("mt-1 text-[15px] leading-5 font-semibold text-balance sm:text-xl sm:leading-7", gap === null && "text-faint")}>
+                    {gap ?? "—"}
                   </dd>
                 </div>
               </dl>
@@ -241,7 +244,6 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
                         className={cn(
                           "absolute top-1.5 -left-[29px] size-2.5 rounded-full ring-4 ring-paper",
                           TONE_DOT[c.tone],
-                          c.tone === "volt" && "shadow-[0_0_0_1px_var(--color-ink)]",
                         )}
                         aria-hidden
                       />

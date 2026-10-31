@@ -60,13 +60,15 @@ export function WaitlistStatus({ entry, className }: { entry: WaitlistMeDTO; cla
   const [copied, setCopied] = useState(false);
   const canShare = useSyncExternalStore(noop, () => typeof navigator !== "undefined" && "share" in navigator, () => false);
   const toFounding = entry.position - waitlistGoal;
-  const moved = entry.referralCount * WAITLIST_REFERRAL_BONUS;
+  // Real movement only (others' referrals can move you down too); older API builds lack basePosition.
+  const moved = typeof entry.basePosition === "number" ? Math.max(0, entry.basePosition - entry.position) : 0;
+  const spotsLeft = Math.max(0, waitlistGoal - entry.total);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(entry.referralUrl);
       setCopied(true);
-      toast("Link copied — paste it in the group chat 📲");
+      toast("Link copied. Paste it in the group chat 📲");
       setTimeout(() => setCopied(false), 2200);
     } catch {
       toast.error("Couldn't copy. Long-press the link to copy it instead.");
@@ -118,8 +120,21 @@ export function WaitlistStatus({ entry, className }: { entry: WaitlistMeDTO; cla
       </p>
 
       <div className="relative mt-6 border-t border-paper/10 pt-5">
-        <p className="text-[15px] font-semibold">Move up the line</p>
-        <p className="mt-0.5 text-sm leading-5 text-paper/60">{REFERRAL_LINE}</p>
+        {entry.isFoundingMember ? (
+          <>
+            <p className="text-[15px] font-semibold">Bring your crew into the Founding {waitlistGoal}</p>
+            <p className="mt-0.5 text-sm leading-5 text-paper/60">
+              {spotsLeft > 0
+                ? `${spotsLeft.toLocaleString("en-IN")} founding ${spotsLeft === 1 ? "spot" : "spots"} left. Send your link before they're gone.`
+                : `The Founding ${waitlistGoal} is full. Friends who join now still get early access, in line order.`}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-[15px] font-semibold">Move up the line</p>
+            <p className="mt-0.5 text-sm leading-5 text-paper/60">{REFERRAL_LINE}</p>
+          </>
+        )}
 
         <div className="mt-4 flex h-12 items-center gap-2 rounded-xl border border-paper/15 bg-ink-2 pr-1.5 pl-3.5">
           <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-paper/85" title={entry.referralUrl}>
@@ -167,11 +182,13 @@ export function WaitlistStatus({ entry, className }: { entry: WaitlistMeDTO; cla
             <span>
               <b className="font-semibold text-paper">
                 {entry.referralCount} {entry.referralCount === 1 ? "friend" : "friends"} joined
-              </b>{" "}
-              · you moved up {moved} spots
+              </b>
+              {moved > 0 ? ` · you moved up ${moved} ${moved === 1 ? "spot" : "spots"}` : null}
             </span>
+          ) : entry.isFoundingMember ? (
+            <span>No friends in yet. One message to the group chat does it.</span>
           ) : (
-            <span>No friends yet. The first one moves you up {WAITLIST_REFERRAL_BONUS} spots.</span>
+            <span>Your first friend moves you up {WAITLIST_REFERRAL_BONUS} spots.</span>
           )}
         </p>
       </div>

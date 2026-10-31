@@ -17,7 +17,8 @@ export function sizePhraseStart(label: string): string {
 /** A size counts as sold out if it's out of stock or vanished from the listing. */
 export const isSoldOut = (v: Pick<VariantDTO, "inStock" | "isActive">) => !v.inStock || !v.isActive;
 
-export type EventTone = "volt" | "ink" | "mint" | "hot" | "muted";
+/** History dot tone: mint = stock came back / appeared, muted = gone, ink = price change. (Volt isn't a status colour.) */
+export type EventTone = "ink" | "mint" | "muted";
 
 /** Events from one check: same moment, same kind of change, same prices — shown as one line. */
 export interface EventGroup {
@@ -76,23 +77,23 @@ export function eventGroupCopy(g: EventGroup, totalSizes?: number): { title: str
   const plural = g.sizes.length > 1;
   switch (g.type) {
     case "restock":
-      return { title: allSizes ? "Every size back in stock" : `${subject} back in stock`, detail: null, tone: "volt" };
+      return { title: allSizes ? "Every size back in stock" : `${subject} back in stock`, detail: null, tone: "mint" };
     case "sold_out":
       return { title: allSizes ? "Sold out in every size" : `${subject} sold out`, detail: null, tone: "muted" };
     case "price_drop":
       return {
         title: `Price dropped${priceChange(g)}`,
         detail: g.sizes.length ? (allSizes ? "All sizes" : g.sizes.join(", ")) : null,
-        tone: "mint",
+        tone: "ink",
       };
     case "price_rise":
       return {
         title: `Price went up${priceChange(g)}`,
         detail: g.sizes.length ? (allSizes ? "All sizes" : g.sizes.join(", ")) : null,
-        tone: "hot",
+        tone: "ink",
       };
     case "new_variant":
-      return { title: `New size${plural ? "s" : ""} listed: ${g.sizes.join(", ") || "?"}`, detail: null, tone: "ink" };
+      return { title: `New size${plural ? "s" : ""} listed: ${g.sizes.join(", ") || "?"}`, detail: null, tone: "mint" };
     case "variant_removed":
       return { title: `${subject} removed from the listing`, detail: null, tone: "muted" };
     default:
@@ -109,10 +110,26 @@ export function eventCopy(e: StockEventDTO): { title: string; tone: EventTone } 
 
 export function restockInsightLine(avgDays: number | null, total: number): string {
   if (avgDays !== null) {
-    if (avgDays < 1) return "Restocks several times a day";
+    if (avgDays < 0.34) return "Restocks several times a day";
+    if (avgDays < 1) return "Restocks more than once a day";
     const d = Math.round(avgDays);
     return `Restocks roughly every ${d} day${d === 1 ? "" : "s"}`;
   }
   if (total === 1) return "Restocked once so far";
   return "No restocks spotted yet";
+}
+
+/**
+ * Typical gap between restocks, for people: never "0d". `avgDays` arrives rounded to 0.1 day
+ * (~2.4 h), so short gaps are given as ranges rather than fake-precise minutes.
+ */
+export function restockGapLabel(avgDays: number | null): string | null {
+  if (avgDays === null || !Number.isFinite(avgDays)) return null;
+  if (avgDays < 0.05) return "Under an hour";
+  if (avgDays < 0.3) return "A few hours";
+  if (avgDays < 1) return "Under a day";
+  if (avgDays < 1.5) return "About a day";
+  if (avgDays < 14) return `About ${Math.round(avgDays)} days`;
+  const w = Math.round(avgDays / 7);
+  return `About ${w} week${w === 1 ? "" : "s"}`;
 }

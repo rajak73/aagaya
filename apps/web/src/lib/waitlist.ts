@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { keys } from "./api";
 import type { WaitlistMeDTO, WaitlistStatsDTO } from "./contracts";
@@ -40,3 +41,48 @@ export function foundingPhase(stats: Pick<WaitlistStatsDTO, "total" | "goal">): 
 }
 
 export const ordinalPosition = (n: number) => `#${n.toLocaleString("en-IN")}`;
+
+/**
+ * Scroll to the in-page join card (#join) and focus its number field. Returns false when the page
+ * has no join card (the caller then navigates to /#join, where the form focuses itself).
+ */
+export function focusJoinForm(): boolean {
+  const card = document.getElementById("join");
+  if (!card) return false;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  card.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  card.querySelector<HTMLInputElement>('input[type="tel"]')?.focus({ preventScroll: true });
+  return true;
+}
+
+/**
+ * True while this page's join card (#join) is on screen, so the header's join CTA can step aside
+ * instead of competing with it. Keyed by pathname: a stale answer from the last page never leaks.
+ */
+export function useJoinCardVisible(pathname: string | null) {
+  const [state, setState] = useState<{ path: string | null; visible: boolean }>({ path: null, visible: false });
+  useEffect(() => {
+    let io: IntersectionObserver | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+    const attach = () => {
+      const el = document.getElementById("join");
+      if (!el) {
+        // The card may mount a moment later (client panels); give up after a few seconds.
+        if (tries++ < 16) timer = setTimeout(attach, 250);
+        return;
+      }
+      io = new IntersectionObserver(([e]) => setState({ path: pathname, visible: e.isIntersecting }), {
+        rootMargin: "-64px 0px 0px 0px",
+        threshold: 0.1,
+      });
+      io.observe(el);
+    };
+    attach();
+    return () => {
+      io?.disconnect();
+      clearTimeout(timer);
+    };
+  }, [pathname]);
+  return state.path === pathname && state.visible;
+}

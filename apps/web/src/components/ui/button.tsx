@@ -11,7 +11,7 @@ const base =
 
 /** Neutral disabled look shared by the filled variants: no lip, no colour, still legible. */
 const filledDisabled =
-  "disabled:border-transparent disabled:bg-paper-2 disabled:text-faint disabled:shadow-none aria-disabled:border-transparent aria-disabled:bg-paper-2 aria-disabled:text-faint aria-disabled:shadow-none";
+  "disabled:border-transparent disabled:bg-paper-2 disabled:text-muted disabled:shadow-none aria-disabled:border-transparent aria-disabled:bg-paper-2 aria-disabled:text-muted aria-disabled:shadow-none";
 
 const variants: Record<Variant, string> = {
   // The conversion CTA (one per view): volt keycap with an ink lip that collapses on press.
@@ -21,7 +21,7 @@ const variants: Record<Variant, string> = {
   ),
   primary: cn("border-2 border-ink bg-ink text-paper hover:bg-ink-3 active:scale-[0.98]", filledDisabled),
   outline:
-    "border border-line-strong bg-card text-ink shadow-e1 hover:border-ink/40 hover:bg-white active:scale-[0.98] active:bg-paper disabled:opacity-50 aria-disabled:opacity-50",
+    "border border-line-strong bg-card text-ink shadow-e1 hover:border-ink/40 hover:bg-white active:scale-[0.98] active:bg-paper disabled:border-line disabled:text-muted disabled:shadow-none aria-disabled:border-line aria-disabled:text-muted aria-disabled:shadow-none",
   danger: cn("border-2 border-ink bg-hot text-ink hover:brightness-95 active:scale-[0.98]", filledDisabled),
   ghost: "text-ink hover:bg-ink/[0.06] active:bg-ink/10 disabled:opacity-50 aria-disabled:opacity-50",
   "dark-outline":
@@ -46,8 +46,8 @@ export function buttonClasses(variant: Variant = "primary", size: Size = "md", c
   return cn(
     base,
     variants[variant],
-    // While loading the button is disabled but keeps its colour (the spinner says "working").
-    loading && "disabled:opacity-100",
+    // While loading the button is disabled but keeps its colour; the spinner replaces any trailing icon.
+    loading && "disabled:opacity-100 [&>svg:not(:first-child)]:hidden",
     loading && (variant === "volt" || variant === "primary" || variant === "danger" || variant === "whatsapp") && loadingKeep[variant],
     sizes[size],
     className,

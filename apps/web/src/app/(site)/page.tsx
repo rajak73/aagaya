@@ -112,14 +112,14 @@ export default async function HomePage() {
         <div
           className={cn(
             container,
-            "relative grid items-start gap-x-16 gap-y-14 pt-8 pb-16 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_340px] lg:pt-10 lg:pb-20 xl:gap-x-24",
+            "relative grid items-start gap-x-10 gap-y-12 pt-8 pb-16 sm:pt-14 md:grid-cols-[minmax(0,1fr)_240px] lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-x-16 lg:pt-10 lg:pb-20 xl:gap-x-24",
           )}
         >
           <div className="min-w-0">
             <span className="inline-flex h-8 items-center gap-2 rounded-full border border-line-strong bg-card/80 px-3 text-[13px] font-semibold backdrop-blur">
               <LiveDot pulse /> {waitlist ? `Pre-launch · Founding ${goal} open` : "Back-in-stock alerts · India"}
             </span>
-            <h1 className="display mt-5 text-[52px] sm:text-[80px] lg:text-[88px] xl:text-[92px]">
+            <h1 className="display mt-5 text-[52px] sm:text-[72px] md:text-[60px] lg:text-[88px] xl:text-[92px]">
               Size sold out?
               <br />
               <span className="relative inline-block whitespace-nowrap">
@@ -153,8 +153,11 @@ export default async function HomePage() {
               </>
             )}
           </div>
-          <div className="relative lg:pt-4">
-            <PhoneMockup />
+          {/* Same 300px device everywhere, scaled down on phones (~450px tall) and tablets. */}
+          <div className="relative mx-auto h-[450px] w-[216px] md:mt-16 md:h-[500px] md:w-[240px] lg:mt-0 lg:h-auto lg:w-auto lg:pt-4">
+            <div className="absolute top-0 left-1/2 w-[300px] origin-top -translate-x-1/2 scale-[0.72] md:scale-[0.8] lg:static lg:translate-x-0 lg:scale-100">
+              <PhoneMockup />
+            </div>
           </div>
         </div>
       </section>

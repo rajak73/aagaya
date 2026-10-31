@@ -41,12 +41,15 @@ function otpErrorCopy(err: unknown): string {
 export function OtpLogin({
   onSuccess,
   submitLabel = "Send code on WhatsApp",
+  initialPhone,
 }: {
   onSuccess: (user: UserDTO) => void | Promise<void>;
+  /** Prefill the number (10 local digits), e.g. restoring a waitlist spot. */
+  initialPhone?: string;
   submitLabel?: string;
 }) {
   const [step, setStep] = useState<"phone" | "code">("phone");
-  const [local, setLocal] = useState("");
+  const [local, setLocal] = useState(initialPhone?.replace(/\D/g, "").slice(-10) ?? "");
   const [e164, setE164] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +141,8 @@ export function OtpLogin({
           <div
             className={cn(
               "mt-2 flex h-14 items-center overflow-hidden rounded-xl border border-line-strong bg-card transition-[border-color,box-shadow] hover:border-ink/40 focus-within:border-ink focus-within:shadow-[0_0_0_4px_rgb(198_255_61/0.5)] focus-within:hover:border-ink",
-              error && "border-hot-ink hover:border-hot-ink focus-within:border-hot-ink focus-within:hover:border-hot-ink",
+              error &&
+                "border-hot-ink hover:border-hot-ink focus-within:border-hot-ink focus-within:shadow-[0_0_0_4px_rgb(255_90_54/0.22)] focus-within:hover:border-hot-ink",
             )}
           >
             <span className="flex h-full items-center gap-1.5 border-r border-line bg-paper-2/60 px-3.5 text-[17px] font-semibold tabular-nums">
@@ -248,7 +252,7 @@ export function OtpLogin({
                       "h-14 w-full min-w-0 rounded-xl border bg-card text-center font-mono text-2xl font-medium text-ink caret-ink transition-[border-color,box-shadow,background-color] sm:h-16 sm:text-[28px]",
                       "focus:border-ink focus:shadow-[0_0_0_4px_rgb(198_255_61/0.5)] outline-none focus:outline-none",
                       ch ? "border-ink/70" : active ? "border-ink/40" : "border-line-strong",
-                      error && !expired && "border-hot-ink",
+                      error && !expired && "border-hot-ink focus:border-hot-ink focus:shadow-[0_0_0_4px_rgb(255_90_54/0.22)]",
                       expired && "border-dashed border-ink/25 bg-paper",
                     )}
                   />

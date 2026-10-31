@@ -13,7 +13,9 @@ export function WaitlistHeading({ initialEntry }: { initialEntry: WaitlistMeDTO 
       <h1 className="display mt-3 text-[40px] sm:text-5xl">{entry ? "Your spot" : "Get in line"}</h1>
       <p className="mt-3 text-[17px] leading-[26px] text-muted">
         {entry
-          ? "Your place in line, your link to move up, and three quick questions."
+          ? entry.surveyDone
+            ? "Your place in line, your link to bring friends, and the link that keeps your spot safe."
+            : "Your place in line, your link to bring friends, and three quick questions."
           : "Back-in-stock alerts on WhatsApp for Myntra, AJIO and sneaker stores. Launching soon."}
       </p>
     </div>

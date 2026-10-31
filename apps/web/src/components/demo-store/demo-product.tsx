@@ -134,7 +134,7 @@ function AdminPanel({ product, onChange }: { product: DemoProductDTO; onChange: 
           <button
             type="submit"
             disabled={busy === "price" || price === null}
-            className="h-11 rounded-xl bg-black px-4 text-sm font-bold text-white transition hover:bg-black/85 disabled:opacity-40"
+            className="h-11 rounded-xl bg-black px-4 text-sm font-bold text-white transition hover:bg-black/85 disabled:bg-[#e8e8e8] disabled:text-[#5f5f5f]"
           >
             Update price
           </button>
@@ -204,7 +204,7 @@ export function DemoProduct({ initial }: { initial: DemoProductDTO }) {
                   <span className="text-black/45">
                     MRP <span className="line-through">{formatPaise(product.mrpPaise)}</span>
                   </span>
-                  <span className="font-bold text-[#e65c00]">({off}% OFF)</span>
+                  <span className="font-bold text-[#c2410c]">({off}% OFF)</span>
                 </>
               ) : null}
             </p>
@@ -214,7 +214,7 @@ export function DemoProduct({ initial }: { initial: DemoProductDTO }) {
           <div className="mt-7">
             <div className="flex items-center justify-between">
               <p className="text-sm font-black tracking-wide uppercase">Select size</p>
-              <p className="text-xs font-semibold text-[#ff3f6c]">Size chart</p>
+              <p className="text-xs font-semibold text-[#e0245a]">Size chart</p>
             </div>
             <ul className="mt-3 flex flex-wrap gap-2.5">
               {product.sizes.map((s) => (
@@ -229,7 +229,7 @@ export function DemoProduct({ initial }: { initial: DemoProductDTO }) {
                       !s.inStock
                         ? "cursor-not-allowed border-black/10 text-black/30"
                         : size === s.label
-                          ? "border-[#ff3f6c] text-[#ff3f6c]"
+                          ? "border-[#e0245a] text-[#e0245a]"
                           : "border-black/25 hover:border-black",
                     )}
                   >
@@ -261,7 +261,7 @@ export function DemoProduct({ initial }: { initial: DemoProductDTO }) {
                   description: "This is a demo store — nothing's for sale. Try tracking a sold-out size with AaGaya instead.",
                 })
               }
-              className="inline-flex h-14 items-center justify-center gap-2 rounded-xl bg-[#ff3f6c] px-6 font-black tracking-wide text-white uppercase transition hover:brightness-95 disabled:bg-black/20"
+              className="inline-flex h-14 items-center justify-center gap-2 rounded-xl bg-[#e0245a] px-6 font-black tracking-wide text-white uppercase transition hover:brightness-95 disabled:bg-black/20"
             >
               <ShoppingBag className="size-5" aria-hidden /> {allOut ? "Sold out" : "Add to bag"}
             </button>

@@ -42,7 +42,7 @@ export function PhoneMockup({ className }: { className?: string }) {
   const showBanner = s === 2;
 
   return (
-    <div className={cn("relative mx-auto w-[272px] sm:w-[300px]", className)} aria-hidden>
+    <div className={cn("relative mx-auto w-[300px]", className)} aria-hidden>
       {/* body: thin titanium-ish frame, soft real-world shadow */}
       <div className="relative rounded-[50px] bg-[#1a1a18] p-[10px] shadow-[0_0_0_1.5px_#3a3934,0_2px_0_2px_#0c0c0b,0_40px_80px_-24px_rgb(18_18_16/0.45),0_18px_36px_-18px_rgb(18_18_16/0.35)]">
         {/* side buttons */}
@@ -50,9 +50,9 @@ export function PhoneMockup({ className }: { className?: string }) {
         <span className="absolute top-[166px] -left-[3px] h-14 w-[3px] rounded-l bg-[#2b2a26]" />
         <span className="absolute top-[150px] -right-[3px] h-20 w-[3px] rounded-r bg-[#2b2a26]" />
 
-        <div className="relative h-[540px] overflow-hidden rounded-[40px] bg-[#efeae2] sm:h-[600px]">
+        <div className="relative h-[600px] overflow-hidden rounded-[40px] bg-[#efeae2]">
           {/* status bar + dynamic island */}
-          <div className="absolute inset-x-0 top-0 z-20 flex h-12 items-center justify-between px-7 pt-1 text-[13px] font-semibold text-ink">
+          <div className="absolute inset-x-0 top-0 z-20 flex h-12 items-center justify-between bg-[#f6f5f3] px-7 pt-1 text-[13px] font-semibold text-ink">
             <span className="tabular-nums">9:41</span>
             <span className="absolute top-[11px] left-1/2 h-[26px] w-[88px] -translate-x-1/2 rounded-full bg-black" />
             <span className="flex items-center gap-1">
@@ -63,7 +63,7 @@ export function PhoneMockup({ className }: { className?: string }) {
           </div>
 
           {/* chat header (iOS WhatsApp: light, translucent) */}
-          <div className="absolute inset-x-0 top-12 z-10 flex items-center gap-2 border-b border-black/[0.06] bg-[#f6f5f3]/95 px-2.5 pb-2 backdrop-blur">
+          <div className="absolute inset-x-0 top-12 z-10 flex items-center gap-2 border-b border-black/[0.06] bg-[#f6f5f3] px-2.5 pb-2">
             <ChevronLeft className="size-6 shrink-0" style={{ color: WA_GREEN }} strokeWidth={2.4} />
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-paper">
               <LogoMark className="size-6" />
@@ -87,11 +87,8 @@ export function PhoneMockup({ className }: { className?: string }) {
 
           {/* messages */}
           <div className="absolute inset-x-0 top-[100px] bottom-[52px] z-0 flex flex-col justify-end gap-1.5 overflow-hidden px-2.5 pb-3 [&>*]:shrink-0">
-            <span className="mx-auto mb-1 rounded-md bg-white/85 px-2 py-0.5 text-[11px] font-medium text-ink/55 shadow-[0_1px_0.5px_rgb(0_0_0/0.08)]">
-              Yesterday
-            </span>
             <div className="max-w-[84%] self-start rounded-[10px] rounded-tl-[3px] bg-white px-2.5 py-1.5 text-[13px] leading-[17px] text-ink shadow-[0_1px_0.5px_rgb(0_0_0/0.12)]">
-              Watching <b>Sunset Runner 2</b> in <b>UK 9</b> for you 👀 We&apos;ll ping you here the second it&apos;s back.
+              Watching <b>Sunset Runner 2</b> in <b>UK 9</b> for you 👀
               <span className="mt-0.5 block text-right text-[10px] text-ink/45">10:12 PM</span>
             </div>
             <div className="max-w-[60%] self-end rounded-[10px] rounded-tr-[3px] bg-[#d9fdd3] px-2.5 py-1.5 text-[13px] leading-[17px] text-ink shadow-[0_1px_0.5px_rgb(0_0_0/0.12)]">
@@ -132,9 +129,9 @@ export function PhoneMockup({ className }: { className?: string }) {
                   className="w-[86%] origin-bottom-left self-start overflow-hidden rounded-[10px] rounded-tl-[3px] bg-white shadow-[0_1px_0.5px_rgb(0_0_0/0.12)]"
                 >
                   <div className="p-[3px]">
-                    <div className="relative overflow-hidden rounded-[8px] bg-[#ffe3d6]">
+                    <div className="relative overflow-hidden rounded-[8px] bg-[#ffe7dc]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src="/demo/sunset-runner-2.svg" alt="" className="aspect-[2/1] w-full object-cover" />
+                      <img src="/demo/sunset-runner-2.svg" alt="" className="aspect-[2/1] w-full object-contain" />
                     </div>
                   </div>
                   <div className="px-2.5 pt-1 pb-1.5 text-[13px] leading-[17px] text-ink">
@@ -170,7 +167,7 @@ export function PhoneMockup({ className }: { className?: string }) {
                 animate={{ y: 0, opacity: 1, scale: 1 }}
                 exit={{ y: -90, opacity: 0 }}
                 transition={{ type: "spring", stiffness: 320, damping: 28 }}
-                className="absolute inset-x-2 top-2 z-30 flex items-start gap-2.5 rounded-[22px] bg-white/80 p-2.5 pr-3 shadow-[0_14px_36px_-12px_rgb(0_0_0/0.4)] ring-1 ring-black/5 backdrop-blur-xl"
+                className="absolute inset-x-2 top-2 z-30 flex items-start gap-2.5 rounded-[22px] bg-[#fbfaf8]/[0.97] p-2.5 pr-3 shadow-[0_14px_36px_-12px_rgb(0_0_0/0.45)] ring-1 ring-black/5 backdrop-blur-2xl"
               >
                 <span className="grid size-[38px] shrink-0 place-items-center rounded-[10px] bg-[#25d366]">
                   <svg viewBox="0 0 24 24" className="size-[22px] text-white" fill="currentColor">
@@ -192,7 +189,7 @@ export function PhoneMockup({ className }: { className?: string }) {
 
       {/* the one sticker: the size, flipping from sold out to in stock */}
       <motion.span
-        className="absolute -right-3 bottom-16 z-30 inline-flex items-center gap-1.5 rounded-lg border-2 border-ink px-2.5 py-1 text-[13px] font-bold tracking-wide uppercase shadow-hard-sm sm:-right-10"
+        className="absolute -right-5 -bottom-3 z-30 inline-flex items-center gap-1.5 rounded-lg border-2 border-ink px-2.5 py-1 text-[13px] font-bold tracking-wide uppercase shadow-hard-sm"
         style={{ rotate: 6 }}
         animate={{ backgroundColor: showAlert ? "#c6ff3d" : "#ffe4dc", scale: showAlert && !reduced ? [1, 1.12, 1] : 1 }}
         transition={{ duration: 0.4 }}

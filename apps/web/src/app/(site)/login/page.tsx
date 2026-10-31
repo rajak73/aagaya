@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LoginCard } from "@/components/auth/login-card";
 import { safeNext, firstParam } from "@/lib/utils";
+import { safely } from "@/lib/safe";
+import { getChannelStatus } from "@/server/data";
 import { getCurrentUser } from "@/server/session";
 
 export const metadata: Metadata = {
@@ -14,10 +16,15 @@ export default async function LoginPage(props: PageProps<"/login">) {
   const sp = await props.searchParams;
   const rawNext = firstParam(sp.next);
   const next = safeNext(rawNext);
-  const user = await getCurrentUser().catch(() => null);
-  if (user) redirect(next);
+  const [user, channels] = await Promise.all([
+    getCurrentUser().catch(() => null),
+    safely("getChannelStatus", getChannelStatus, null),
+  ]);
+  // A guest landing here (e.g. from a gated page) still gets the login form.
+  if (user && !user.isGuest) redirect(next);
   // Sent here from a gated page: say why (only when ?next= was given).
-  return <LoginCard next={next} reason={rawNext ? loginReason(next) : null} />;
+  // Older API builds don't send `otp`: assume codes can be delivered.
+  return <LoginCard next={next} reason={rawNext ? loginReason(next) : null} otp={channels?.otp !== false} />;
 }
 
 function loginReason(next: string): string {

@@ -75,7 +75,24 @@ function Group({
   );
 }
 
-function InboxPanel() {
+/** Fills the empty half of the grid next to a lone watch card (desktop): the one "add something" tile. */
+function AddAnotherTile({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group hidden min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong p-6 text-center transition-colors hover:border-ink/40 hover:bg-card/60 sm:flex"
+    >
+      <span className="grid size-10 place-items-center rounded-full bg-paper-2 text-ink transition-colors group-hover:bg-ink group-hover:text-paper">
+        <Plus className="size-5" aria-hidden />
+      </span>
+      <span className="text-[15px] font-semibold">Track another product</span>
+      <span className="max-w-[16em] text-[13px] leading-[18px] text-muted">Paste a link, or watch a second size in the demo store.</span>
+    </button>
+  );
+}
+
+function InboxPanel({ guest }: { guest: boolean }) {
   const now = useNow();
   const { data, error, isLoading, mutate } = useNotifications(true);
   const { mutate: globalMutate } = useSWRConfig();
@@ -114,7 +131,7 @@ function InboxPanel() {
             onClick={markAll}
             className="-mr-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-muted hover:bg-paper-2 hover:text-ink"
           >
-            <CheckCheck className="size-4" aria-hidden /> Mark read
+            <CheckCheck className="size-4" aria-hidden /> Mark all read
           </button>
         ) : null}
       </div>
@@ -134,7 +151,7 @@ function InboxPanel() {
         ) : items.length === 0 ? (
           <p className="flex gap-2.5 text-sm text-muted">
             <BellRing className="mt-0.5 size-4 shrink-0" aria-hidden />
-            No alerts yet. When a size you&apos;re watching restocks, it shows up here (and on WhatsApp).
+            No alerts yet. When a size you&apos;re watching restocks, it shows up here{guest ? " (and as browser push, if it's on)" : " (and on WhatsApp)"}.
           </p>
         ) : (
           <ul className="-mx-2.5 space-y-1">
@@ -156,6 +173,7 @@ const UNDO_MS = 6_000;
 export function Dashboard({ demoUrl }: { demoUrl: string }) {
   const { user } = useMe();
   const { data, error, isLoading, mutate } = useWatches(true);
+  const { data: inbox } = useNotifications(true);
   const now = useNow();
   const push = usePush();
   const [adding, setAdding] = useState(false);
@@ -283,6 +301,13 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
     user && user.pushSubscriptions === 0 && !user.telegramLinked && nudgeDismissed === false && pushCanHelp && watches.length > 0;
   const firstName = user?.name?.trim().split(/\s+/)[0];
   const isEmpty = Boolean(data) && watches.length === 0;
+  const guest = user?.isGuest === true;
+  // "Try a restock" is for people who haven't felt an alert land yet.
+  const hadRestock = notified.length > 0 || (inbox?.notifications.length ?? 0) > 0;
+  const openAdd = () => {
+    setAdding(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-6 sm:py-12 lg:px-8">
@@ -292,7 +317,7 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
           <h1 className="display mt-2 text-[36px] sm:text-5xl">Your watchlist</h1>
           {watches.length > 0 ? (
             <p className="mt-3 flex flex-wrap gap-1.5">
-              {notified.length ? <Badge tone="volt">{notified.length} aa gaya</Badge> : null}
+              {notified.length ? <Badge tone="volt">{notified.length} aa gaya!</Badge> : null}
               {active.length ? <Badge tone="neutral">{active.length} waiting</Badge> : null}
               {paused.length ? <Badge tone="outline">{paused.length} paused</Badge> : null}
             </p>
@@ -334,7 +359,9 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
           </span>
           <div className="flex-1">
             <p className="font-semibold">Restocks sell out in minutes</p>
-            <p className="text-sm text-muted">Add browser push as a backup to WhatsApp so you never miss the ping.</p>
+            <p className="text-sm text-muted">
+              {guest ? "Turn on browser push so the alert reaches you even with this tab closed." : "Add browser push as a backup to WhatsApp so you never miss the ping."}
+            </p>
           </div>
           <div className="flex items-center gap-1">
             <PushNudgeButton variant="primary" push={push} />
@@ -386,6 +413,7 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
                     <WatchCard key={w.id} w={w} now={now} {...handlers} />
                   ))}
                 </AnimatePresence>
+                {watches.length === 1 && notified.length === 1 ? <AddAnotherTile onClick={openAdd} /> : null}
               </Group>
               <Group id="g-active" title="Waiting" hint="We check every few minutes" items={active.length}>
                 <AnimatePresence mode="popLayout">
@@ -393,6 +421,7 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
                     <WatchCard key={w.id} w={w} now={now} {...handlers} />
                   ))}
                 </AnimatePresence>
+                {watches.length === 1 && active.length === 1 ? <AddAnotherTile onClick={openAdd} /> : null}
               </Group>
               <Group id="g-paused" title="Paused" items={paused.length}>
                 <AnimatePresence mode="popLayout">
@@ -400,6 +429,7 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
                     <WatchCard key={w.id} w={w} now={now} {...handlers} />
                   ))}
                 </AnimatePresence>
+                {watches.length === 1 && paused.length === 1 ? <AddAnotherTile onClick={openAdd} /> : null}
               </Group>
               {active.length === 0 && notified.length === 0 && paused.length > 0 ? (
                 <p className="mt-6 text-sm text-muted">Everything&apos;s paused. Resume a watch to start getting alerts again.</p>
@@ -409,7 +439,8 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-          <InboxPanel />
+          <InboxPanel guest={guest} />
+          {hadRestock ? null : (
           <div className="rounded-2xl border border-line p-5">
             <p className="flex items-center gap-2 text-[15px] font-semibold">
               <Sparkles className="size-4" aria-hidden /> Try a restock
@@ -422,6 +453,7 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
               Open demo store <ArrowRight className="size-4" aria-hidden />
             </Link>
           </div>
+          )}
           {watches.length > 0 ? (
             <p className="px-1 text-xs leading-5 text-faint">
               {plural(watches.length, "watch", "watches")} · one alert per restock per size, then it goes quiet until you tap &ldquo;watch again&rdquo;.

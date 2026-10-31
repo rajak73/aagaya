@@ -44,7 +44,7 @@ export function PasteLinkForm({
   const go = (raw: string) => {
     const url = extractUrl(raw);
     if (!url) {
-      setHint("Pehle link paste karo — copy it from the Myntra / Ajio / store app's Share button.");
+      setHint("Pehle link paste karo — copy it from the Myntra / AJIO / store app's Share button.");
       return;
     }
     if (!/[.]/.test(url) && !url.startsWith("http")) {
@@ -85,7 +85,7 @@ export function PasteLinkForm({
       noValidate
     >
       <label htmlFor={id} className="sr-only">
-        Product link from Myntra, Ajio or a sneaker store
+        Product link from Myntra, AJIO or a sneaker store
       </label>
       <div
         className={cn(

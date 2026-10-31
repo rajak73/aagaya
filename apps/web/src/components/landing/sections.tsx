@@ -4,7 +4,6 @@ import { WAITLIST_STORE_OPTIONS } from "@aagaya/shared";
 import { SectionLabel } from "@/components/ui/bits";
 import { LinkButton } from "@/components/ui/button";
 import type { StoreDTO } from "@/lib/contracts";
-import { isNeutralAccent, storeColors, storeInitials } from "@/lib/stores";
 import { cn } from "@/lib/utils";
 
 /** Page container: 1152px max, 20 / 24 / 32px gutters. */
@@ -117,9 +116,9 @@ function StepVisual({ step }: { step: 1 | 2 | 3 }) {
     { icon: Mail, label: "Email", cls: "text-ink" },
   ];
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="grid grid-cols-2 gap-1.5">
       {channels.map(({ icon: Icon, label, cls }) => (
-        <span key={label} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-paper px-2.5 text-[12px] font-semibold">
+        <span key={label} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-paper px-3 text-[12px] font-semibold">
           <Icon className={cn("size-3.5", cls)} aria-hidden /> {label}
         </span>
       ))}
@@ -135,7 +134,7 @@ const STEPS = [
 
 const FACTS = [
   { value: "1–5 min", label: "Every listing checked, round the clock" },
-  { value: "4", label: "Ways to get pinged: WhatsApp, Telegram, push, email" },
+  { value: "1 ping", label: "Per restock, per size. No promos, no daily digests" },
   { value: "₹0", label: "For shoppers. You pay the store's price, never more" },
 ];
 
@@ -249,12 +248,12 @@ export function DemoSection({ devTools, waitlist }: { devTools: boolean; waitlis
               </li>
             ))}
           </ol>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <LinkButton href="/demo-store" variant="volt" size="lg" className="border-volt shadow-[0_3px_0_0_#7fa81c]">
+          <div className="mt-8 grid gap-3 sm:flex sm:flex-wrap">
+            <LinkButton href="/demo-store" variant="volt" size="lg" className="w-full border-volt shadow-[0_3px_0_0_#7fa81c] sm:w-auto">
               Open the demo store <ArrowRight aria-hidden />
             </LinkButton>
             {devTools ? (
-              <LinkButton href="/dev/outbox" variant="dark-outline" size="lg">
+              <LinkButton href="/dev/outbox" variant="dark-outline" size="lg" className="w-full sm:w-auto">
                 See the outbox <ArrowUpRight aria-hidden />
               </LinkButton>
             ) : null}
@@ -268,20 +267,14 @@ export function DemoSection({ devTools, waitlist }: { devTools: boolean; waitlis
 
 /* ------------------------------------------------------------------ stores */
 
-const CHIP_COLORS = ["#c6ff3d", "#ff5a36", "#2aabee", "#ffb547", "#121210", "#16b26a"];
-
-function StoreMark({ name, accent, size = "md" }: { name: string; accent: string | null; size?: "sm" | "md" }) {
-  const { bg, fg } = storeColors(accent);
+/** Neutral monogram: we don't have the stores' marks, so no fake brand colours either. */
+function StoreMark({ name }: { name: string }) {
   return (
     <span
-      className={cn(
-        "grid shrink-0 place-items-center font-bold",
-        size === "md" ? "size-11 rounded-xl text-[14px]" : "size-6 rounded-full text-[9px]",
-      )}
-      style={{ backgroundColor: bg, color: fg }}
+      className="grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-paper text-[17px] font-semibold tracking-[-0.02em] text-ink"
       aria-hidden
     >
-      {storeInitials(name)}
+      {name.trim().charAt(0).toUpperCase()}
     </span>
   );
 }
@@ -300,7 +293,7 @@ export function StoresSection({ stores, waitlist }: { stores: StoreDTO[]; waitli
           title="Works where you shop"
           lead={
             waitlist
-              ? "Myntra, AJIO and India's best sneaker stores on day one. Tell us where else you shop after you join — the most-asked get added first."
+              ? "Myntra, AJIO and India's best sneaker stores on day one. Tell us where else you shop after you join: the most-asked get added first."
               : "Paste any link: if we can't track it yet, we'll say so, and every request counts as a vote."
           }
         />
@@ -309,7 +302,7 @@ export function StoresSection({ stores, waitlist }: { stores: StoreDTO[]; waitli
           <div className="grid gap-4">
           {featured.map((s) => (
             <div key={s.slug} className="surface flex items-center gap-4 rounded-2xl p-5">
-              <StoreMark name={s.name} accent={s.accentColor} />
+              <StoreMark name={s.name} />
               <div className="min-w-0 flex-1">
                 <p className="text-[17px] leading-6 font-semibold">{s.name}</p>
                 <p className="truncate text-[13px] text-muted">{s.domain}</p>
@@ -332,13 +325,8 @@ export function StoresSection({ stores, waitlist }: { stores: StoreDTO[]; waitli
               </div>
               <p className="mt-0.5 text-[13px] text-muted">Shopify-powered drops, checked just as closely.</p>
               <ul className="mt-4 flex flex-wrap gap-1.5">
-                {boutiques.map((s, i) => (
-                  <li
-                    key={s.slug}
-                    title={s.domain}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-paper py-1 pr-3 pl-1 text-[13px] font-semibold"
-                  >
-                    <StoreMark name={s.name} accent={isNeutralAccent(s.accentColor) ? CHIP_COLORS[i % CHIP_COLORS.length] : s.accentColor} size="sm" />
+                {boutiques.map((s) => (
+                  <li key={s.slug} title={s.domain} className="inline-flex h-8 items-center rounded-full border border-line bg-paper px-3 text-[13px] font-semibold">
                     {s.name}
                   </li>
                 ))}
@@ -351,7 +339,7 @@ export function StoresSection({ stores, waitlist }: { stores: StoreDTO[]; waitli
           <p className="shrink-0 text-sm font-semibold text-muted">Coming soon</p>
           <ul className="flex flex-wrap gap-1.5">
             {soon.map((o) => (
-              <li key={o.id} className="inline-flex h-8 items-center rounded-full border border-dashed border-ink/20 px-3 text-[13px] font-medium text-muted">
+              <li key={o.id} className="inline-flex h-8 items-center rounded-full border border-line bg-card/40 px-3 text-[13px] font-medium text-muted">
                 {o.label}
               </li>
             ))}
@@ -366,10 +354,20 @@ export function StoresSection({ stores, waitlist }: { stores: StoreDTO[]; waitli
 
 export function Faq({ items }: { items: { q: string; a: React.ReactNode }[] }) {
   return (
-    <section id="faq" className={cn(container, "max-w-3xl scroll-mt-20 py-16 sm:py-28")}>
-      <SectionLabel>FAQ</SectionLabel>
-      <h2 className="display mt-3 text-[40px] sm:text-[56px]">Seedha jawab</h2>
-      <div className="mt-8 divide-y divide-line border-y border-line sm:mt-10">
+    <section id="faq" className={cn(container, "grid scroll-mt-20 gap-8 py-16 sm:py-28 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] lg:gap-16")}>
+      <div>
+        <SectionLabel>FAQ</SectionLabel>
+        <h2 className="display mt-3 text-[40px] sm:text-[56px]">Seedha jawab</h2>
+        <p className="mt-4 hidden max-w-[22em] text-[15px] leading-6 text-muted lg:block">
+          Something else?{" "}
+          <Link href="/demo-store" className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
+            The demo store
+          </Link>{" "}
+          answers most questions in 30 seconds.
+        </p>
+      </div>
+      <div className="min-w-0">
+      <div className="divide-y divide-line border-y border-line">
         {items.map((f) => (
           <details key={f.q} className="group [&[open]_.faq-icon]:rotate-45">
             <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-4 rounded-lg py-4 text-[17px] leading-6 font-semibold transition-colors hover:text-ink/80">
@@ -382,13 +380,14 @@ export function Faq({ items }: { items: { q: string; a: React.ReactNode }[] }) {
           </details>
         ))}
       </div>
-      <p className="mt-6 text-sm text-muted">
+      <p className="mt-6 text-sm text-muted lg:hidden">
         Something else?{" "}
         <Link href="/demo-store" className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
           The demo store
         </Link>{" "}
         answers most questions in 30 seconds.
       </p>
+      </div>
     </section>
   );
 }

@@ -51,12 +51,14 @@ Spacing uses a 4pt base: 4 · 8 · 12 · 16 · 20 · 24 · 32 · 48 · 64 · 96 
 
 ## Components
 
-- **Button.** `volt` is the conversion CTA, with a 2px ink border and a 3px ink "keycap" lip that collapses on press. `primary` is flat ink. `outline` is card fill with a 1px line border and `shadow-e1`. `ghost` is text only. Sizes: sm 36, md 44, lg 48, xl 56 (all `rounded-xl`). Every variant has hover, `active` (press), `focus-visible` (ink outline, volt on dark) and `disabled` (paper-2 fill, faint text, no lip), and shows a spinner plus `aria-busy` while loading. Icons are 16px in sm/md and 20px in lg/xl.
-- **Input.** 48px tall (56 for hero fields), `rounded-xl`, card fill, a 1px `line-strong` border; hover darkens the border, focus turns it ink and adds a 4px volt/50 halo. An error turns the border `hot-ink` and puts the message below with `role=alert`. Prefixes such as `+91` sit in a sunken segment.
-- **Chip.** 36–40px, `rounded-full`, with a 1px line border; selected chips get ink border, volt fill and a check icon. Used for filters, survey answers and channels.
+- **Button.** `volt` is the conversion CTA, with a 2px ink border and a 3px ink "keycap" lip that collapses on press. `primary` is flat ink. `outline` is card fill with a 1px line border and `shadow-e1`. `ghost` is text only. Sizes: sm 36, md 44, lg 48, xl 56 (all `rounded-xl`). Every variant has hover, `active` (press), `focus-visible` (ink outline, volt on dark) and `disabled` (paper-2 fill, muted text, no lip; ≥4.5:1), and shows a spinner plus `aria-busy` while loading (the spinner replaces any trailing arrow). Icons are 16px in sm/md and 20px in lg/xl.
+- **Input.** 48px tall (56 for hero fields), `rounded-xl`, card fill, a 1px `line-strong` border; hover darkens the border, focus turns it ink and adds a 4px volt/50 halo. An error turns the border `hot-ink`, switches the focus halo to the coral tint, and puts the message below with `role=alert`. Prefixes such as `+91` sit in a sunken segment.
+- **Chip.** 36–40px, `rounded-full`, with a 1px line border; selected chips get ink border, volt fill and a small ink check badge on the corner (it never changes the chip's width, so nothing reflows on tap). Used for filters, survey answers and channels.
 - **Size chip.** `rounded-xl`, 64px tall. A sold-out size is a dashed border on paper, in-stock is a mint tint, and selected is volt plus an ink border.
 - **Badge.** 20–22px, `rounded-md` or pill, 12px semibold, a soft tint plus ink-coloured text. Badges carry no borders and no rotation.
 - **Card.** card fill, 1px line, `shadow-e1`, `rounded-2xl` (app) or `rounded-3xl` (marketing). Hover lifts to `shadow-e2` only when the whole card is a link.
+- **Header CTA (waitlist mode).** Ink, never volt: the page's join card owns the volt action. It hides while the in-page join card is on screen, is absent on `/waitlist` and `/login`, is 44px tall on phones, and focuses the number field. Nav collapses to the menu below `lg`.
+- **Confirm dialog** (`ui/confirm.tsx`). Destructive actions only (delete account, leave the waitlist): Cancel is focused first, the coral button names the action.
 - **Sheet.** Bottom sheet on phones, dialog on `sm` and up, `rounded-3xl`, `shadow-e3`, no ink border. The title is Title (DM Sans), not Anton.
 - **Toast.** An ink pill with paper text and a volt icon/action, `shadow-e3`; no hard shadow.
 - **Table.** 1px line wrapper, `rounded-2xl`, 13px headers in muted, 14px cells, right-aligned numbers, row hover `paper/60`.

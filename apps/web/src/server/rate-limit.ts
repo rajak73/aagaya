@@ -34,6 +34,12 @@ export const LIMITS = {
   waitlistJoinGlobal: { name: "waitlist-join-global", max: 200, windowSec: 60 },
   /** Survey / profile edits per waitlist entry. */
   waitlistUpdateEntry: { name: "waitlist-update-entry", max: 30, windowSec: 3600 },
+  /** Opening a waitlist entry's private link, per client (guessing tokens is hopeless anyway). */
+  waitlistClaimIp: { name: "waitlist-claim-ip", max: 30, windowSec: 3600 },
+  /** Guest demo accounts per client. */
+  guestIp: { name: "guest-ip", max: 5, windowSec: 3600 },
+  /** Guest accounts across everyone: each one is a users row until the worker sweeps it. */
+  guestGlobal: { name: "guest-global", max: 200, windowSec: 60 },
 } satisfies Record<string, Limit>;
 
 export interface LimitHit {
@@ -70,4 +76,27 @@ export async function rateLimit(
     return;
   }
   if (hit.exceeded) throw new AppError("RATE_LIMITED", opts.message, { retryAfterSec: hit.retryAfterSec });
+}
+
+/**
+ * Spend one unit of a budget everyone shares (`limit` keyed "all"). Throws RATE_LIMITED with
+ * `message` once it's exhausted, and logs an error the first time per window so a flood is
+ * noticed. Fails open when Redis is unavailable.
+ */
+export async function spendSharedBudget(
+  limit: Limit,
+  opts: { message: string; alert: string; context?: Record<string, unknown> },
+): Promise<void> {
+  let hit: LimitHit;
+  try {
+    hit = await hitLimit(limit, "all");
+  } catch (err) {
+    log.warn("shared budget unavailable, failing open", { limit: limit.name, err });
+    return;
+  }
+  if (!hit.exceeded) return;
+  if (hit.count === limit.max + 1) {
+    log.error(opts.alert, { limit: limit.max, windowSec: limit.windowSec, ...opts.context });
+  }
+  throw new AppError("RATE_LIMITED", opts.message, { retryAfterSec: hit.retryAfterSec });
 }

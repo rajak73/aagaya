@@ -1,15 +1,20 @@
 import { randomBytes } from "node:crypto";
 import {
   and,
+  asc,
   desc,
   eq,
+  inArray,
   isNull,
   ne,
   notInArray,
+  products,
   pushSubscriptions,
+  refreshWatcherCount,
   sql,
   telegramLinkTokens,
   users,
+  watches,
   type Database,
 } from "@aagaya/db";
 import { createLogger, getEnv, JOB_OPTIONS, QUEUES, TELEGRAM_LINK_TTL_SEC, type EmailVerifyJobData } from "@aagaya/shared";
@@ -31,12 +36,21 @@ async function reloadUser(db: Database, userId: string): Promise<UserDTO> {
 
 const normalizeEmail = (e: string | null | undefined) => e?.trim().toLowerCase() || null;
 
-/** PATCH /api/me. A new email address starts unconfirmed and gets a confirmation link. */
+/** Shown when a guest (demo) account tries something that needs a phone login. */
+export const GUEST_ALERTS_MESSAGE = "Log in with your phone number to set up WhatsApp, Telegram and email alerts";
+
+/**
+ * PATCH /api/me. A new email address starts unconfirmed and gets a confirmation link. Guests may
+ * only change their name.
+ */
 export async function updateMe(
   db: Database,
   user: UserDTO,
   body: UpdateMeBody,
 ): Promise<{ user: UserDTO; devVerifyUrl?: string }> {
+  if (user.isGuest && (body.email !== undefined || body.whatsappOptIn !== undefined || body.emailOptIn !== undefined)) {
+    throw new AppError("FORBIDDEN", GUEST_ALERTS_MESSAGE);
+  }
   const set: Partial<typeof users.$inferInsert> = {};
   if (body.name !== undefined) set.name = body.name?.trim() || null;
   const newEmail = body.email !== undefined ? normalizeEmail(body.email) : undefined;
@@ -70,6 +84,34 @@ export async function updateMe(
     }
   }
   return { user: updated };
+}
+
+/**
+ * DELETE /api/me: the user and everything that cascades from it (sessions, watches, notifications,
+ * push subscriptions, Telegram link tokens; clicks stay as anonymous rows). Products the user was
+ * watching get their watcher counts recomputed in the same transaction.
+ */
+export async function deleteAccount(db: Database, userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const watched = async () =>
+      (
+        await tx
+          .selectDistinct({ id: watches.productId })
+          .from(watches)
+          .where(and(eq(watches.userId, userId), eq(watches.status, "active")))
+      ).map((r) => r.id);
+    // Lock order: products rows first (ascending, so concurrent deletions can't deadlock), then
+    // the watches the cascade removes. Re-read after locking in case a watch was added meanwhile.
+    const locked = new Set<number>();
+    for (let ids = await watched(); ids.some((id) => !locked.has(id)); ids = await watched()) {
+      const fresh = ids.filter((id) => !locked.has(id));
+      await tx.select({ id: products.id }).from(products).where(inArray(products.id, fresh)).orderBy(asc(products.id)).for("update");
+      for (const id of fresh) locked.add(id);
+    }
+    await tx.delete(users).where(eq(users.id, userId));
+    for (const productId of [...locked].sort((a, b) => a - b)) await refreshWatcherCount(tx, productId);
+  });
+  log.info("account deleted", { userId });
 }
 
 // ---------------------------------------------------------------- email confirmation

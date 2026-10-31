@@ -195,6 +195,22 @@ export async function createSession(
   return { user, token, expiresAt };
 }
 
+/**
+ * POST /api/auth/guest: a phone-less account for trying the demo store without an OTP (in-app and
+ * push alerts only). Rate limits are applied by the route; the worker sweeps idle guests.
+ */
+export async function createGuestSession(
+  db: Database,
+  input: { ip: string | null; userAgent: string | null },
+): Promise<NewSession> {
+  const [user] = await db
+    .insert(users)
+    .values({ phone: null, whatsappOptIn: false, lastLoginAt: sql`now()` })
+    .returning({ id: users.id });
+  log.info("guest session created", { userId: user!.id, ip: input.ip });
+  return createSession(db, { userId: user!.id, ip: input.ip, userAgent: input.userAgent });
+}
+
 // 32 random bytes in base64url. Anything else can't be ours, so skip the DB.
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const TOUCH_AFTER_MS = 15 * 60_000;

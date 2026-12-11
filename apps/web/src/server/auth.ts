@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import {
   and,
   desc,
@@ -35,7 +35,14 @@ export const OTP_MAX_PER_PHONE_PER_HOUR = 5;
 export const OTP_MAX_PER_PHONE_PER_DAY = 10;
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
-export const hashOtp = (code: string) => sha256(code + getEnv().SESSION_SECRET);
+/**
+ * Login codes at rest: HMAC-SHA256 under a key derived from SESSION_SECRET for this purpose only, so the
+ * stored value is useless without the secret and can't be confused with another signature.
+ */
+const otpKey = () => createHmac("sha256", getEnv().SESSION_SECRET).update("aagaya:otp-hash:v1").digest();
+export const hashOtp = (code: string) => createHmac("sha256", otpKey()).update(code).digest("hex");
+/** The pre-HMAC format, accepted only for codes issued before this release (they expire in OTP_TTL_SEC). */
+export const legacyHashOtp = (code: string) => sha256(code + getEnv().SESSION_SECRET);
 export const hashSessionToken = (token: string) => sha256(token);
 
 export function normalizePhoneOrThrow(input: string): string {
@@ -129,7 +136,8 @@ export async function verifyOtp(
   input: { phone: string; code: string; ip: string | null; userAgent: string | null },
 ): Promise<NewSession> {
   const phone = normalizePhoneOrThrow(input.phone);
-  const submitted = hashOtp(input.code);
+  const submitted = Buffer.from(hashOtp(input.code), "hex");
+  const submittedLegacy = Buffer.from(legacyHashOtp(input.code), "hex");
 
   // Failed attempts must be committed, so the transaction returns an outcome instead of throwing.
   const outcome = await db.transaction(async (tx): Promise<VerifyOutcome> => {
@@ -147,7 +155,9 @@ export async function verifyOtp(
       .for("update");
     if (!otp || otp.expired || otp.attempts >= OTP_MAX_ATTEMPTS) return { ok: false, code: "OTP_EXPIRED" };
 
-    if (!timingSafeEqual(Buffer.from(otp.codeHash, "hex"), Buffer.from(submitted, "hex"))) {
+    const stored = Buffer.from(otp.codeHash, "hex");
+    const matches = (h: Buffer) => stored.length === h.length && timingSafeEqual(stored, h);
+    if (!(matches(submitted) || matches(submittedLegacy))) {
       await tx.update(otpCodes).set({ attempts: sql`${otpCodes.attempts} + 1` }).where(eq(otpCodes.id, otp.id));
       return { ok: false, code: "OTP_INVALID" };
     }

@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aagaya
+          POSTGRES_PASSWORD: aagaya
+          POSTGRES_DB: aagaya
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aagaya -d aagaya"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ["6380:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      PGPASSWORD: aagaya
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Create and migrate the test databases
+        run: |
+          for db in aagaya_test_web aagaya_test_worker aagaya_test_db; do
+            psql -h localhost -p 5433 -U aagaya -d aagaya -c "CREATE DATABASE $db"
+            DATABASE_URL="postgres://aagaya:aagaya@localhost:5433/$db" pnpm db:migrate
+          done
+
+      - run: pnpm typecheck
+      - run: pnpm --filter web lint
+      - run: pnpm test

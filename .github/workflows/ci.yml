@@ -54,3 +54,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm --filter web lint
       - run: pnpm test
+
+      # Production build of the web app. The env schema needs DATABASE_URL and a 32+ char SESSION_SECRET;
+      # these are CI-only placeholders (no real secrets). The migrated web test DB keeps prerendering quiet.
+      - name: Build the web app
+        run: pnpm --filter web build
+        env:
+          DATABASE_URL: postgres://aagaya:aagaya@localhost:5433/aagaya_test_web
+          SESSION_SECRET: ci-build-placeholder-not-a-real-secret-000000
+          NEXT_TELEMETRY_DISABLED: "1"

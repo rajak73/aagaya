@@ -9,6 +9,14 @@ import { jsonFixture } from "./helpers";
 
 // Unknown shops are DNS-checked before we fetch them; keep that offline and controllable.
 vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
+// Unknown shops are fetched with undici and a public-only dispatcher (connect-time address check, tested in
+// http.test.ts); here that fetch goes to the stubbed global fetch so tests stay offline.
+vi.mock("undici", () => ({
+  Agent: class {
+    constructor(readonly options: unknown) {}
+  },
+  fetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}));
 const lookupMock = vi.mocked(lookup) as unknown as ReturnType<typeof vi.fn>;
 
 const at = new Date("2026-10-30T17:53:00Z");

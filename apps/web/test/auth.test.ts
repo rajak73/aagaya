@@ -6,7 +6,7 @@ import { POST as logoutRoute } from "@/app/api/auth/logout/route";
 import { POST as otpRequestRoute } from "@/app/api/auth/otp/request/route";
 import { POST as verifyRoute } from "@/app/api/auth/otp/verify/route";
 import { GET as meRoute } from "@/app/api/me/route";
-import { deleteSession, getSessionUser, hashOtp, requestOtp, verifyOtp } from "@/server/auth";
+import { deleteSession, getSessionUser, hashOtp, legacyHashOtp, requestOtp, verifyOtp } from "@/server/auth";
 import { AppError } from "@/server/errors";
 import { clientIp, ipRateKey } from "@/server/http";
 import { getQueue } from "@/server/queues";
@@ -52,6 +52,17 @@ describe("OTP request", () => {
 
     const [job] = await getQueue(QUEUES.otp).getJobs(["waiting"]);
     expect(job?.data).toEqual({ phone: PHONE, code: res.devCode });
+  });
+
+  it("hashes codes with an HMAC under a derived key, and still accepts a code issued in the old format", async () => {
+    expect(hashOtp("123456")).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashOtp("123456")).not.toBe(legacyHashOtp("123456"));
+    expect(hashOtp("123456")).not.toBe(createHash("sha256").update("123456").digest("hex"));
+    // A code issued just before the upgrade (sha256(code + secret)) still logs in until it expires.
+    await db().insert(otpCodes).values({ phone: PHONE, codeHash: legacyHashOtp("654321"), expiresAt: new Date(Date.now() + 60_000) });
+    expect(await codeOf(verify("111111"))).toBe("OTP_INVALID");
+    const session = await verify("654321");
+    expect(session.token).toBeTruthy();
   });
 
   it("never echoes the code in production", async () => {

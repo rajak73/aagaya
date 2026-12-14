@@ -220,6 +220,20 @@ describe("httpGet against a local server", () => {
     }
   }, 20_000); // includes the first (lazy) load of undici, slow on a busy machine
 
+  it("publicOnly refuses at connect time when the name resolves to a private address (DNS rebinding)", async () => {
+    server = await startServer((_req, res) => res.end("internal"));
+    const { port } = new URL(server.url);
+    // Without the guard the same request reaches the local server.
+    expect((await httpGet(`http://localhost:${port}/x`, {}, { allowHttp: true })).body).toBe("internal");
+    const before = server.requests.length;
+    await expect(httpGet(`http://localhost:${port}/x`, {}, { allowHttp: true, publicOnly: true })).rejects.toMatchObject({
+      kind: "not_found",
+      message: expect.stringContaining("non-public address"),
+    });
+    await expect(httpGet(`${server.url}/x`, {}, { allowHttp: true, publicOnly: true })).rejects.toMatchObject({ kind: "not_found" });
+    expect(server.requests.length).toBe(before);
+  }, 20_000); // includes the first (lazy) load of undici
+
   it("maps an unreachable proxy to network", async () => {
     server = await startServer((_req, res) => res.end("direct"));
     await expect(httpGet(server.url, { proxyUrl: "http://127.0.0.1:9", timeoutMs: 2_000 })).rejects.toMatchObject({ kind: "network" });

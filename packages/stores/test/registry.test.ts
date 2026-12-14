@@ -71,7 +71,28 @@ describe("public host checks (SSRF guard)", () => {
     "%s is private",
     (ip) => expect(isPrivateAddress(ip)).toBe(true),
   );
-  it.each(["23.227.38.65", "8.8.8.8", "172.32.0.1", "2606:4700::1111"])("%s is public", (ip) => expect(isPrivateAddress(ip)).toBe(false));
+  it.each([
+    "::ffff:7f00:1", // IPv4-mapped loopback in hex form
+    "::127.0.0.1",
+    "64:ff9b::10.0.0.1", // NAT64 to a private address
+    "64:ff9b:1::1",
+    "2002:a00:1::1", // 6to4 of 10.0.0.1
+    "2001::1", // Teredo
+    "2001:db8::1",
+    "100::1",
+    "fec0::1",
+    "ff02::1",
+    "192.0.0.8",
+    "192.0.2.1",
+    "198.51.100.7",
+    "203.0.113.9",
+    "240.0.0.1",
+    "not-an-ip",
+  ])("%s is private or reserved", (ip) => expect(isPrivateAddress(ip)).toBe(true));
+  it.each(["23.227.38.65", "8.8.8.8", "172.32.0.1", "2606:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1"])(
+    "%s is public",
+    (ip) => expect(isPrivateAddress(ip)).toBe(false),
+  );
 
   it("rejects IP literals and internal names", () => {
     expect(isPublicHostname("superkicks.in")).toBe(true);

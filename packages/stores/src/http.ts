@@ -1,5 +1,6 @@
 import { StoreFetchError, type FetchContext } from "./types";
-import { isHostOf, normalizeHost } from "./url";
+import { isIP } from "node:net";
+import { isHostOf, isPrivateAddress, normalizeHost, NOT_PUBLIC, publicOnlyLookup } from "./url";
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
 /** Product pages are 0.1–1 MB; anything far bigger is not a page we can use. */
@@ -69,6 +70,13 @@ export interface HttpGetOptions {
   allowHttp?: boolean;
   /** Extra check per redirect hop, e.g. a DNS check for user-supplied shop domains. */
   checkRedirectHost?: (hostname: string) => Promise<void>;
+  /**
+   * Connect only to public addresses: the address is checked at connection time (the IP the socket
+   * actually uses), closing the DNS-rebinding gap between checkRedirectHost/assertPublicHost and the
+   * request. For user-supplied hosts. Not applied when the request goes through ctx.proxyUrl (the
+   * proxy resolves the name, outside our network).
+   */
+  publicOnly?: boolean;
   /** Body cap for usable (2xx / allowed) responses. Default MAX_HTML_BYTES. */
   maxBytes?: number;
   /** Send through ctx.proxyUrl when it is set (default true). Off for our own services. */
@@ -123,7 +131,7 @@ export async function httpGet(url: string, ctx: FetchContext = {}, opts: HttpGet
   let res: Response | undefined;
   let body = "";
   try {
-    const doFetch = proxyUrl ? await proxiedFetch(proxyUrl) : (globalThis.fetch as FetchFn);
+    const doFetch = proxyUrl ? await proxiedFetch(proxyUrl) : opts.publicOnly ? await publicOnlyFetch() : (globalThis.fetch as FetchFn);
     for (let hop = 0; ; hop++) {
       res = await doFetch(current, { headers, redirect: "manual", signal });
       const location = isRedirect(res.status) ? res.headers.get("location") : null;
@@ -239,6 +247,7 @@ function toFetchError(err: unknown, url: string, timeoutMs: number, callerSignal
     return new StoreFetchError("network", `request aborted: ${url}`, { cause: err });
   }
   const code = e?.cause?.code;
+  if (code === NOT_PUBLIC) return new StoreFetchError("not_found", `${safeHostname(url) || url} resolves to a non-public address`, { cause: err });
   const detail = code ?? e?.cause?.message ?? e?.message ?? String(err);
   return new StoreFetchError("network", `request failed (${detail}): ${url}`, { cause: err });
 }
@@ -294,4 +303,28 @@ function proxiedFetch(proxyUrl: string): Promise<FetchFn> {
     proxyAgents.set(proxyUrl, pending);
   }
   return pending;
+}
+
+// User-supplied hosts: undici's fetch with a dispatcher whose connect-time DNS lookup refuses non-public
+// addresses (url.ts publicOnlyLookup). Loaded lazily like the proxy agent, one agent for the process.
+let publicOnly: Promise<FetchFn> | undefined;
+
+function publicOnlyFetch(): Promise<FetchFn> {
+  if (!publicOnly) {
+    publicOnly = import("undici").then(({ Agent, fetch }) => {
+      const dispatcher = new Agent({ connect: { lookup: publicOnlyLookup } });
+      return (async (url, init) => {
+        // An IP literal is connected to without a DNS lookup, so check it here.
+        const host = safeHostname(url).replace(/^\[|\]$/g, "");
+        if (isIP(host) && isPrivateAddress(host)) {
+          throw new TypeError("fetch failed", { cause: Object.assign(new Error(`${host} is not a public address`), { code: NOT_PUBLIC }) });
+        }
+        return fetch(url, { ...init, dispatcher }) as unknown as Promise<Response>;
+      }) satisfies FetchFn;
+    });
+    publicOnly.catch(() => {
+      publicOnly = undefined;
+    });
+  }
+  return publicOnly;
 }

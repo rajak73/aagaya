@@ -89,7 +89,7 @@ function requestOptions(domain: string, known: boolean): HttpGetOptions {
     accept: ACCEPT.json,
     allowedDomain: domain,
     maxBytes: MAX_JSON_BYTES,
-    ...(known ? {} : { checkRedirectHost: assertPublicHost }),
+    ...(known ? {} : { checkRedirectHost: assertPublicHost, publicOnly: true }),
   };
 }
 

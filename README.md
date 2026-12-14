@@ -12,7 +12,7 @@ Adding a Shopify store takes one line in `packages/stores/src/catalog.ts` and th
 
 ## Quick start
 
-Requires Node 22+, pnpm 9 and Docker.
+Requires Node 22.9+, pnpm 9 and Docker.
 
 ```bash
 cp .env.example .env          # then set SESSION_SECRET (openssl rand -hex 32) and VAPID keys
@@ -120,15 +120,34 @@ waiting for five sizes of one shoe cost exactly one request per check cycle.
 | `pnpm db:migrate` / `db:seed` | Apply migrations / upsert stores and demo products |
 | `pnpm typecheck` / `pnpm test` | Across all packages (about 500 tests; needs `pnpm services:up`) |
 
+`.env` is optional for the worker and db scripts: with no file they read the process environment,
+which is how CI and most hosts pass settings.
+
+Tests use their own databases (`aagaya_test_web`, `aagaya_test_worker`, `aagaya_test_db`) and
+non-zero Redis DBs, and refuse to run against anything else. Create and migrate them once:
+
+```bash
+for db in aagaya_test_web aagaya_test_worker aagaya_test_db; do
+  docker compose exec -T postgres psql -U aagaya -d aagaya -c "CREATE DATABASE $db"
+  DATABASE_URL="postgres://aagaya:aagaya@localhost:5433/$db" pnpm db:migrate
+done
+```
+
+CI (`.github/workflows/ci.yml`) does the same against service containers, then runs
+`pnpm typecheck`, `pnpm --filter web lint` and `pnpm test`.
+
 ## Security model (short)
 
-- **Login:** phone OTP. Codes are stored hashed and compared in constant time. Each code allows
-  5 attempts. Requests are limited per phone (30 s cooldown, 5 an hour, 10 a day), per IP (IPv6
-  counted per /64) and by a global budget. Sessions are opaque httpOnly cookies, and only their
-  hash is stored. Mutations are JSON-only and same-origin checked.
-- **Server-side fetching:** only catalog store domains are fetched. Redirects are followed by
-  hand and must stay on the store's domain, so there's no SSRF to internal hosts. Responses are
-  size-capped and snapshots sanitised.
+- **Login:** phone OTP. Codes are stored as an HMAC under a key derived from `SESSION_SECRET` and
+  compared in constant time. Each code allows 5 attempts. Requests are limited per phone (30 s
+  cooldown, 5 an hour, 10 a day), per IP (IPv6 counted per /64) and by a global budget. Sessions
+  are opaque httpOnly cookies, and only their hash is stored. Mutations are JSON-only and
+  same-origin checked.
+- **Server-side fetching:** only catalog store domains and Shopify shops a user pastes are
+  fetched. Redirects are followed by hand and must stay on the store's domain, so there's no SSRF
+  to internal hosts. Responses are size-capped and snapshots sanitised. For pasted shops the host
+  is resolved once and the connection is pinned to an address checked as public, so a DNS answer
+  can't switch to an internal address between the check and the request.
 - **Links in alerts:** `/r/n/<id>.<hmac>` links are signed. Bad signatures go home, and
   redirects only ever go to stored store URLs.
 - **Accounts:** email alerts need a confirmed address, and only confirmed addresses are unique.

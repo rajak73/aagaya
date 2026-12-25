@@ -549,7 +549,10 @@ export async function getAdminWaitlist(db: DbOrTx): Promise<AdminWaitlistDTO> {
   };
 }
 
-/** POST /api/admin/waitlist/:id/invite. Idempotent: the first invite time is kept. */
+/**
+ * POST /api/admin/waitlist/:id/invite: early access to real stores for that number (see demoOnly),
+ * from its next request once logged in. Idempotent: the first invite time is kept.
+ */
 export async function inviteWaitlistEntry(db: DbOrTx, id: number): Promise<void> {
   const [updated] = await db
     .update(waitlistEntries)

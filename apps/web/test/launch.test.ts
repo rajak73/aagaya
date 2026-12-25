@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { products, stores, watches } from "@aagaya/db";
+import { products, stores, waitlistEntries, watches } from "@aagaya/db";
 import { resolveProductUrl, type ParsedProductUrl } from "@aagaya/stores";
 import { GET as productRoute } from "@/app/api/products/[id]/route";
 import { POST as resolveRoute } from "@/app/api/products/resolve/route";
+import { POST as inviteRoute } from "@/app/api/admin/waitlist/[id]/invite/route";
 import { POST as watchesRoute } from "@/app/api/watches/route";
 import { listStoreDemand } from "@/server/store-demand";
 import { db, idCtx, makeProduct, makeStore, makeUser, request, resetState, snapshot } from "./helpers";
@@ -157,6 +158,23 @@ describe("watching in waitlist mode", () => {
     vi.stubEnv("LAUNCH_MODE", "open");
     expect((await watch(user.token, real.product.id, real.variants["UK 8"]!.id)).status).toBe(200);
     expect(await db().select().from(watches)).toHaveLength(3);
+  });
+
+  it("an invite off the waitlist opens real stores to that number", async () => {
+    const { real } = await setup();
+    const user = await makeUser("+919812345678");
+    const admin = await makeUser(ADMIN_PHONE);
+    const [entry] = await db().insert(waitlistEntries).values({ phone: user.phone!, referralCode: "INVITE01" }).returning();
+    expect((await resolve(MYNTRA, user.token)).json.error!.code).toBe("WAITLIST_ONLY");
+
+    const invited = await inviteRoute(request(`/api/admin/waitlist/${entry!.id}/invite`, { method: "POST", token: admin.token }), idCtx(entry!.id));
+    expect(invited.status).toBe(200);
+    expect((await resolve(MYNTRA, user.token)).status).toBe(200);
+    expect((await watch(user.token, real.product.id, real.variants["UK 8"]!.id)).status).toBe(200);
+
+    // Leaving the waitlist ends early access.
+    await db().delete(waitlistEntries);
+    expect((await resolve(MYNTRA, user.token)).json.error!.code).toBe("WAITLIST_ONLY");
   });
 
   it("product pages stay public whatever the store", async () => {

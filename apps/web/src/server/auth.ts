@@ -227,13 +227,15 @@ const TOUCH_AFTER_MS = 15 * 60_000;
 
 // Spelled out: drizzle leaves columns unqualified in single-table selects, which would bind "id" to the subquery.
 const pushCount = sql<number>`(SELECT count(*)::int FROM push_subscriptions ps WHERE ps.user_id = "users"."id")`;
+// Live, like ADMIN_PHONES: leaving the waitlist ends early access.
+const invited = sql<boolean>`EXISTS (SELECT 1 FROM waitlist_entries we WHERE we.phone = "users"."phone" AND we.invited_at IS NOT NULL)`;
 
 /** The user behind a session cookie, or null if the token is unknown or expired. */
 export async function getSessionUser(db: Database, token: string | undefined | null): Promise<UserDTO | null> {
   if (!token || !TOKEN_RE.test(token)) return null;
   const id = hashSessionToken(token);
   const [row] = await db
-    .select({ user: users, lastSeenAt: sessions.lastSeenAt, pushCount })
+    .select({ user: users, lastSeenAt: sessions.lastSeenAt, pushCount, invited })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.id, id), gt(sessions.expiresAt, sql`now()`)));
@@ -244,7 +246,7 @@ export async function getSessionUser(db: Database, token: string | undefined | n
       .where(eq(sessions.id, id))
       .catch((err) => log.warn("session touch failed", { err }));
   }
-  return toUserDTO(row.user, row.pushCount);
+  return toUserDTO(row.user, row.pushCount, row.invited);
 }
 
 export async function deleteSession(db: DbOrTx, token: string | undefined | null): Promise<void> {
@@ -253,6 +255,6 @@ export async function deleteSession(db: DbOrTx, token: string | undefined | null
 }
 
 export async function loadUserDTO(db: DbOrTx, userId: string): Promise<UserDTO | null> {
-  const [row] = await db.select({ user: users, pushCount }).from(users).where(eq(users.id, userId));
-  return row ? toUserDTO(row.user, row.pushCount) : null;
+  const [row] = await db.select({ user: users, pushCount, invited }).from(users).where(eq(users.id, userId));
+  return row ? toUserDTO(row.user, row.pushCount, row.invited) : null;
 }

@@ -4,11 +4,13 @@ import {
   eq,
   gt,
   inArray,
+  isNull,
+  lt,
   ne,
   notifications,
+  or,
   products,
   pushSubscriptions,
-  refreshWatcherCount,
   sql,
   stockEvents,
   stores,
@@ -18,7 +20,7 @@ import {
   type Database,
   type Tx,
 } from "@aagaya/db";
-import type { Logger, NotificationChannel } from "@aagaya/shared";
+import { ALERT_COOLDOWN_MIN, type Logger, type NotificationChannel } from "@aagaya/shared";
 import { signedNotificationPath } from "@aagaya/shared/signing";
 import { channelBlocked, type ChannelPolicy } from "../channels";
 import { absoluteUrl, alertCopy } from "../messages";
@@ -79,7 +81,8 @@ export function deliveryChannels(u: Omit<WatchRow, "watchId" | "userId" | "maxPr
 }
 
 /**
- * Fan one restock / price_drop event out to the active watches of its size.
+ * Fan one restock / price_drop event out to the active watches of its size, except those alerted
+ * in the last ALERT_COOLDOWN_MIN minutes (a size flapping in and out of stock pings once).
  *
  * Watches are walked in id order (keyset, `batchSize` per transaction) and row-locked, so two
  * events for the same size can't both alert one watch. Each batch locks the listing row before its
@@ -158,10 +161,8 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
       if (!rows.length) return null;
 
       const eligible = rows.filter((w) => isEligible(kind, price, w.maxPricePaise));
-      const notified = eligible.length ? await notifyWatches(tx, eligible) : { flipped: 0, toSend: [] };
-      // Same transaction (and listing lock) as the status flips, so the count never lags them.
-      if (notified.flipped) await refreshWatcherCount(tx, ev.productId);
-      return { lastId: rows[rows.length - 1]!.watchId, toSend: notified.toSend, priceSkipped: rows.length - eligible.length };
+      const toSend = eligible.length ? await notifyWatches(tx, eligible) : [];
+      return { lastId: rows[rows.length - 1]!.watchId, toSend, priceSkipped: rows.length - eligible.length };
     });
     if (!batch) break;
     cursor = batch.lastId;
@@ -176,7 +177,7 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
   );
   return result;
 
-  async function notifyWatches(tx: Tx, eligible: WatchRow[]): Promise<{ flipped: number; toSend: SendItem[] }> {
+  async function notifyWatches(tx: Tx, eligible: WatchRow[]): Promise<SendItem[]> {
     const now = new Date();
     const plan = eligible.map((w) => {
       const copy = alertCopy(toAlertContext(ev!, w.maxPricePaise)!);
@@ -208,7 +209,7 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
       .returning({ userId: notifications.userId });
     const claimedUsers = new Set(claimed.map((c) => c.userId));
     const fresh = plan.filter((p) => claimedUsers.has(p.w.userId));
-    if (!fresh.length) return { flipped: 0, toSend: [] };
+    if (!fresh.length) return [];
 
     const others = fresh.flatMap((p) => p.channels.map((c) => row(p, c)));
     const inserted = others.length
@@ -219,18 +220,15 @@ export async function runFanout(deps: FanoutDeps, eventId: number): Promise<Fano
           .returning({ id: notifications.id, channel: notifications.channel })
       : [];
 
-    const flipped = await tx
+    // Active and notified both count towards watcher_count, so the flip leaves it as it is.
+    await tx
       .update(watches)
       .set({ status: "notified", notifyCount: sql`${watches.notifyCount} + 1`, notifiedAt: now, updatedAt: now })
-      .where(and(inArray(watches.id, fresh.map((p) => p.w.watchId)), eq(watches.status, "active")))
-      .returning({ id: watches.id });
+      .where(and(inArray(watches.id, fresh.map((p) => p.w.watchId)), eq(watches.status, "active")));
 
     result.notified += fresh.length;
     result.notifications += claimed.length + inserted.length;
-    return {
-      flipped: flipped.length,
-      toSend: inserted.flatMap((n) => (isSendChannel(n.channel) ? [{ id: n.id, channel: n.channel }] : [])),
-    };
+    return inserted.flatMap((n) => (isSendChannel(n.channel) ? [{ id: n.id, channel: n.channel }] : []));
   }
 }
 
@@ -250,7 +248,14 @@ async function lockActiveWatches(tx: Tx, variantId: number, afterId: number, lim
     })
     .from(watches)
     .innerJoin(users, eq(users.id, watches.userId))
-    .where(and(eq(watches.variantId, variantId), eq(watches.status, "active"), gt(watches.id, afterId)))
+    .where(
+      and(
+        eq(watches.variantId, variantId),
+        eq(watches.status, "active"),
+        gt(watches.id, afterId),
+        or(isNull(watches.notifiedAt), lt(watches.notifiedAt, sql`now() - make_interval(mins => ${ALERT_COOLDOWN_MIN})`)),
+      ),
+    )
     .orderBy(asc(watches.id))
     .limit(limit)
     .for("update", { of: watches });

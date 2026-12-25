@@ -9,12 +9,16 @@ export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
 
 /**
  * active    - waiting for the size to come back
- * notified  - we alerted the user; they can re-arm it from the dashboard
+ * notified  - we alerted the user; it goes back to active by itself once the size sells out again
+ *             (or its price goes back above the target), so the next restock alerts again
  * paused    - user paused it
  * cancelled - user deleted it (kept for analytics)
  */
 export const WATCH_STATUSES = ["active", "notified", "paused", "cancelled"] as const;
 export type WatchStatus = (typeof WATCH_STATUSES)[number];
+
+/** One watch alerts at most once per this many minutes, however often its size flaps in and out of stock. */
+export const ALERT_COOLDOWN_MIN = 30;
 
 export const STOCK_EVENT_TYPES = [
   "restock",

@@ -518,7 +518,7 @@ function RecentSignups({
     <Section
       id="recent"
       title="Recent sign-ups"
-      description="Newest 100. “Invite” marks someone for early access — it doesn't message them."
+      description="Newest 100. “Invite” opens real stores to that number once they log in. It doesn't message them, so tell them yourself."
       aside={`${invitedTotal.toLocaleString("en-IN")} invited`}
     >
       {/* phones: one card-row per person */}

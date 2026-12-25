@@ -91,9 +91,9 @@ export function imageSrc(url: string | null | undefined): string | null {
   return url;
 }
 
-export function trackHref(url: string, sizes?: string[]) {
+export function trackHref(url: string, variantIds?: number[]) {
   const q = new URLSearchParams({ url });
-  if (sizes?.length) q.set("sizes", sizes.join(","));
+  if (variantIds?.length) q.set("variants", variantIds.join(","));
   return `/track?${q.toString()}`;
 }
 

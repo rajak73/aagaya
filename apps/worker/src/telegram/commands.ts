@@ -12,8 +12,8 @@ import {
   watches,
   type Database,
 } from "@aagaya/db";
-import { formatPaise, maskPhone } from "@aagaya/shared";
-import { displayColor, displaySize, productName } from "../messages";
+import { displayColor, formatPaise, maskPhone } from "@aagaya/shared";
+import { displaySize, productName } from "../messages";
 import type { TelegramCallbackQuery, TelegramMessage } from "./api";
 
 export type BotButton = { text: string; url: string } | { text: string; callbackData: string };

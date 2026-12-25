@@ -1,5 +1,5 @@
 import { BellRing } from "lucide-react";
-import { WAITLIST_REFERRAL_BONUS } from "@aagaya/shared";
+import { ALERT_COOLDOWN_MIN, WAITLIST_REFERRAL_BONUS } from "@aagaya/shared";
 import { hasLiveCounters } from "@/components/landing/counter-rules";
 import { Counters } from "@/components/landing/counters";
 import { PhoneMockup } from "@/components/landing/phone-mockup";
@@ -32,7 +32,7 @@ const OPEN_FAQ = [
   },
   {
     q: "Will you spam me?",
-    a: "No. You get one alert per restock for each size you're watching — then that watch goes quiet until you tap “watch again”. No promos, no daily digests, no selling your number. Pause or delete a watch any time.",
+    a: `No. You get one alert per restock for each size you're watching, and never more than one per size every ${ALERT_COOLDOWN_MIN} minutes, however often the store flips it in and out of stock. Missed it? The watch re-arms itself when the size sells out again. No promos, no daily digests, no selling your number. Pause or delete a watch any time.`,
   },
   {
     q: "Why do you need my phone number?",

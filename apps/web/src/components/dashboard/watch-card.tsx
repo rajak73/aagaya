@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { motion } from "motion/react";
-import { ArrowUpRight, Pause, Play, RotateCcw, Trash, TrendingDown } from "lucide-react";
+import { ArrowUpRight, Pause, Play, Trash, TrendingDown } from "lucide-react";
 import { formatPaise, productDisplayName } from "@aagaya/shared";
 import type { WatchDTO } from "@/lib/contracts";
 import { sizePhrase, variantLabel } from "@/lib/product";
@@ -25,14 +25,12 @@ export function WatchCard({
   now,
   onPause,
   onResume,
-  onRearm,
   onDelete,
 }: {
   w: WatchDTO;
   now: number;
   onPause: (w: WatchDTO) => void;
   onResume: (w: WatchDTO) => void;
-  onRearm: (w: WatchDTO) => void;
   onDelete: (w: WatchDTO) => void;
 }) {
   const { product, variant } = w;
@@ -98,10 +96,13 @@ export function WatchCard({
         {notified ? (
           // The alert was a moment in time; the card shows what the size is doing *now*.
           buyable ? (
-            <span className="font-semibold text-ink">
-              {w.maxPricePaise ? `Hit your price — in stock at ${price !== null ? formatPaise(price) : "your target"}` : "In stock right now"}
-              <span className="font-normal text-muted">{alerted}</span>
-            </span>
+            <>
+              <span className="font-semibold text-ink">
+                {w.maxPricePaise ? `Hit your price — in stock at ${price !== null ? formatPaise(price) : "your target"}` : "In stock right now"}
+                <span className="font-normal text-muted">{alerted}</span>
+              </span>
+              <span>Sells out again? We&apos;ll ping on the next restock</span>
+            </>
           ) : inStockNow ? (
             <span className="font-semibold text-hot-ink">
               Price went back up{price !== null ? ` to ${formatPaise(price)}` : ""}
@@ -142,20 +143,10 @@ export function WatchCard({
             <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="volt" size="sm" className="flex-1 sm:flex-none">
               Buy now <ArrowUpRight aria-hidden />
             </AnchorButton>
-            {notified ? (
-              <Button variant="outline" size="sm" onClick={() => onRearm(w)} className="flex-1 sm:flex-none">
-                <RotateCcw aria-hidden /> Watch again
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" onClick={() => onPause(w)}>
-                <Pause aria-hidden /> Pause
-              </Button>
-            )}
+            <Button variant="outline" size="sm" onClick={() => onPause(w)}>
+              <Pause aria-hidden /> Pause
+            </Button>
           </>
-        ) : notified ? (
-          <Button variant="primary" size="sm" onClick={() => onRearm(w)} className="flex-1 sm:flex-none">
-            <RotateCcw aria-hidden /> Watch again
-          </Button>
         ) : paused ? (
           <Button variant="primary" size="sm" onClick={() => onResume(w)}>
             <Play aria-hidden /> Resume

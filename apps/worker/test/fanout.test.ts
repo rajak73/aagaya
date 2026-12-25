@@ -122,9 +122,9 @@ describe("maxPricePaise rules", () => {
     expect(inbox[0]!.provider).toBe("inapp");
     expect(inbox[0]!.url).toBe(`http://localhost:3000${signedNotificationPath(inbox[0]!.id, TEST_LINK_SECRET)}`);
 
-    // watcher_count now only counts the capped watch that is still waiting.
+    // Alerted watches still count: they keep the listing polled so they can re-arm.
     const [p] = await h.db.select().from(products).where(eq(products.id, l.productId));
-    expect(p!.watcherCount).toBe(1);
+    expect(p!.watcherCount).toBe(4);
   });
 
   it("price_drop alerts only capped watches the new price now meets", async () => {
@@ -329,7 +329,7 @@ describe("idempotency", () => {
     expect(await h.db.select().from(notifications)).toHaveLength(25 * 3);
     expect(await sendJobCount()).toBe(25 * 2); // the orphaned batch got its sends
     const [p] = await h.db.select().from(products).where(eq(products.id, l.productId));
-    expect(p!.watcherCount).toBe(0);
+    expect(p!.watcherCount).toBe(25);
   });
 
   it("a watch re-armed after being alerted is not re-notified (or marked) by a re-run of the same event", async () => {
@@ -353,6 +353,39 @@ describe("idempotency", () => {
     expect(inbox).toHaveLength(30);
     expect(new Set(inbox.map((n) => n.userId)).size).toBe(30);
     for (const w of await watchRows(l.productId)) expect(w.notifyCount).toBe(1);
+  });
+});
+
+describe("auto re-arm", () => {
+  it("an alerted watch re-arms when its size sells out, and alerts again on a restock after the cooldown", async () => {
+    const fake = new FakeStore();
+    const store = await createStore(h.db, "demo");
+    const l = await createListing(h.db, store, fake, "masala", [{ label: "UK 9", inStock: false }]);
+    const userId = await createUser(h.db);
+    await addWatches(h.db, [{ userId, productId: l.productId, variantId: l.sizeIds["UK 9"]! }]);
+    const restock = async () => {
+      fake.setSize("masala", "UK 9", { inStock: true });
+      const [eventId] = await check(fake, l.productId);
+      return eventId!;
+    };
+
+    expect((await runFanout(deps(), await restock())).notified).toBe(1);
+    expect((await watchRows(l.productId))[0]).toMatchObject({ status: "notified", notifyCount: 1 });
+
+    fake.setSize("masala", "UK 9", { inStock: false });
+    await check(fake, l.productId);
+    expect((await watchRows(l.productId))[0]!.status).toBe("active");
+
+    // Back within the cooldown: no second ping, the watch stays armed.
+    const flap = await restock();
+    expect((await runFanout(deps(), flap)).notified).toBe(0);
+    expect((await watchRows(l.productId))[0]).toMatchObject({ status: "active", notifyCount: 1 });
+
+    await h.db.update(watches).set({ notifiedAt: sql`now() - interval '31 minutes'` }).where(eq(watches.userId, userId));
+    expect((await runFanout(deps(), flap)).notified).toBe(1);
+    expect((await watchRows(l.productId))[0]).toMatchObject({ status: "notified", notifyCount: 2 });
+    const [p] = await h.db.select().from(products).where(eq(products.id, l.productId));
+    expect(p!.watcherCount).toBe(1);
   });
 });
 
@@ -422,7 +455,6 @@ describe("lock order", () => {
     const inbox = await h.db.select().from(notifications).where(eq(notifications.channel, "inapp"));
     expect(new Set(inbox.map((n) => `${n.eventId}:${n.userId}`)).size).toBe(inbox.length);
     const [p] = await h.db.select().from(products).where(eq(products.id, l.productId));
-    const active = (await watchRows(l.productId)).filter((w) => w.status === "active").length;
-    expect(p!.watcherCount).toBe(active);
+    expect(p!.watcherCount).toBe(userIds.length);
   });
 });

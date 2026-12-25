@@ -171,6 +171,15 @@ export async function applySnapshot(
       }
     }
 
+    // Alerted watches whose size isn't buyable for them any more (sold out, gone, or back above their
+    // target) wait for the next restock again. Both states keep the listing polled: watcher_count stays.
+    await tx.execute(sql`
+      UPDATE watches w SET status = 'active', updated_at = now()
+      FROM variants v
+      WHERE w.product_id = ${row.id} AND w.status = 'notified' AND v.id = w.variant_id
+        AND (NOT v.in_stock OR NOT v.is_active OR w.max_price_paise < coalesce(v.price_paise, ${listingPrice}::int))
+    `);
+
     const idByKey = new Map<string, number>([...existing.map((v) => [v.externalId, v.id] as const), ...reKeyed]);
     if (toInsert.length) {
       const inserted = await tx
@@ -317,9 +326,10 @@ export async function recordCheckFailure(
 }
 
 /**
- * Recount active watches on a listing. Call inside the same transaction that creates, pauses,
- * re-arms or deletes watches. When a listing goes from 0 to >0 watchers it is scheduled within a
- * minute of its last check; at 0 it drops out of the scheduler.
+ * Recount the watches that keep a listing polled: active ones, and notified ones waiting to re-arm.
+ * Call inside the same transaction that creates, pauses, re-arms or deletes watches. When a listing
+ * goes from 0 to >0 watchers it is scheduled within a minute of its last check; at 0 it drops out of
+ * the scheduler.
  *
  * The listing row is locked *before* counting, in its own statement: under READ COMMITTED a single
  * UPDATE … FROM (SELECT count…) would take its snapshot before waiting for the lock and could write
@@ -342,7 +352,7 @@ export async function refreshWatcherCount(db: DbOrTx, productId: number): Promis
           updated_at = now()
       FROM (
         SELECT count(*)::int AS c FROM watches w
-        WHERE w.product_id = ${productId} AND w.status = 'active'
+        WHERE w.product_id = ${productId} AND w.status IN ('active', 'notified')
       ) sub
       WHERE p.id = ${productId}
       RETURNING p.watcher_count
@@ -353,13 +363,13 @@ export async function refreshWatcherCount(db: DbOrTx, productId: number): Promis
 
 /**
  * Safety net run periodically by the worker: fix any listing whose watcher_count disagrees with
- * its active watches (each fix goes through refreshWatcherCount's locking). Returns the ids fixed.
+ * its watches (each fix goes through refreshWatcherCount's locking). Returns the ids fixed.
  */
 export async function reconcileWatcherCounts(db: Database, limit = 500): Promise<number[]> {
   const drifted = await db.execute<{ id: number }>(sql`
     SELECT p.id FROM products p
     LEFT JOIN (
-      SELECT product_id, count(*)::int AS n FROM ${watches} WHERE status = 'active' GROUP BY product_id
+      SELECT product_id, count(*)::int AS n FROM ${watches} WHERE status IN ('active', 'notified') GROUP BY product_id
     ) c ON c.product_id = p.id
     WHERE p.watcher_count <> COALESCE(c.n, 0)
     LIMIT ${limit}

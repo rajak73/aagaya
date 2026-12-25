@@ -76,7 +76,7 @@ export const products = pgTable(
     pricePaise: integer("price_paise"),
     mrpPaise: integer("mrp_paise"),
     status: productStatusEnum("status").notNull().default("active"),
-    /** Denormalised count of active watches across all variants. 0 = not polled. Maintained by refreshWatcherCount(). */
+    /** Denormalised count of active + notified watches across all variants. 0 = not polled. Maintained by refreshWatcherCount(). */
     watcherCount: integer("watcher_count").notNull().default(0),
     nextCheckAt: ts("next_check_at").notNull().defaultNow(),
     lastCheckedAt: ts("last_checked_at"),

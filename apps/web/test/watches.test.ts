@@ -88,8 +88,6 @@ describe("create", () => {
     expect(await db().select().from(watches)).toHaveLength(1);
 
     await db().update(watches).set({ status: "notified", notifyCount: 1, maxPricePaise: 100 });
-    await refreshCount(product.id);
-    expect(await watcherCount(product.id)).toBe(0);
     const [rearmed] = await createWatches(db(), alice, { productId: product.id, variantIds: [variants.M!.id] });
     expect(rearmed).toMatchObject({ id: a!.id, status: "active", notifyCount: 1, maxPricePaise: 100 }); // omitted price kept
     expect(await watcherCount(product.id)).toBe(1);
@@ -114,10 +112,6 @@ describe("create", () => {
     expect(await watcherCount(product.id)).toBe(3);
   });
 });
-
-async function refreshCount(productId: number) {
-  await db().execute(sql`UPDATE products SET watcher_count = (SELECT count(*) FROM watches WHERE product_id = ${productId} AND status = 'active') WHERE id = ${productId}`);
-}
 
 describe("multi-colour listings", () => {
   it("tell same-size rows apart by colour, so a watch targets one colour's size", async () => {

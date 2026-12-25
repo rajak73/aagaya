@@ -140,7 +140,7 @@ describe("restock end to end (scheduler → check → fanout → send)", () => {
       expect(status[otherSize]).toBe("active");
       expect(crowd.every((u) => status[u] === "notified")).toBe(true);
       const [p] = await h.db.select().from(products).where(eq(products.id, l.productId));
-      expect(p!.watcherCount).toBe(2);
+      expect(p!.watcherCount).toBe(ws.length); // alerted watches keep the listing polled
 
       // Next cycle: nothing changed, nothing new is sent.
       await makeDue(h.db);

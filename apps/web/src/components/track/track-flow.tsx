@@ -253,7 +253,7 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
         </h1>
         <p className="mt-4 text-[17px] leading-[26px] text-ink/80">
           We&apos;re watching <b>{watches.length === 1 ? sizePhrase(variantLabel(watches[0].variant, product.colorLabel)) : plural(watches.length, "size")}</b> of{" "}
-          {name}. One ping the moment it&apos;s back — then you go cop.
+          {name}. One ping the moment it&apos;s back — then you go cop. Miss it and we keep watching for the next restock.
         </p>
 
         <div className="mt-6 flex items-center gap-4 rounded-2xl bg-card p-3 shadow-e1">

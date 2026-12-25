@@ -290,8 +290,6 @@ export function Dashboard({ demoUrl }: { demoUrl: string }) {
   const handlers = {
     onPause: (w: WatchDTO) => update(w, { status: "paused" }, `Paused ${sizePhrase(w.variant.sizeLabel)} — no alerts till you resume`),
     onResume: (w: WatchDTO) => update(w, { status: "active" }, `Back on it 👀 Watching ${sizePhrase(w.variant.sizeLabel)}`),
-    onRearm: (w: WatchDTO) =>
-      update(w, { status: "active" }, `Watching ${sizePhrase(w.variant.sizeLabel)} again — we'll ping on the next restock`),
     onDelete: remove,
   };
 

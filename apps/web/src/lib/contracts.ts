@@ -67,7 +67,7 @@
  *    so "already on the list" on a new device can be recovered by logging in.)
  *   GET    /api/admin/waitlist      [admin] -> AdminWaitlistDTO
  *   GET    /api/admin/waitlist/export [admin] -> text/csv (all entries)
- *   POST   /api/admin/waitlist/:id/invite [admin] -> { ok: true }                         marks invitedAt
+ *   POST   /api/admin/waitlist/:id/invite [admin] -> { ok: true }                         early access for that number
  */
 import { z } from "zod";
 import {
@@ -183,6 +183,8 @@ export interface UserDTO {
   /** Number of browsers with web push enabled. */
   pushSubscriptions: number;
   isAdmin: boolean;
+  /** Admin, or invited off the waitlist: may track real stores before launch. */
+  earlyAccess: boolean;
   createdAt: string;
 }
 

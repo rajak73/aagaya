@@ -116,7 +116,8 @@ export function toStockEventDTO(e: StockEvent, sizeLabel: string | null): StockE
   };
 }
 
-export function toUserDTO(u: User, pushSubscriptions: number): UserDTO {
+export function toUserDTO(u: User, pushSubscriptions: number, invited: boolean): UserDTO {
+  const isAdmin = isAdminPhone(u.phone);
   return {
     id: u.id,
     phone: u.phone,
@@ -130,7 +131,8 @@ export function toUserDTO(u: User, pushSubscriptions: number): UserDTO {
     telegramUsername: u.telegramUsername,
     pushSubscriptions,
     // Live from ADMIN_PHONES, never the stored flag: removing a number revokes access immediately.
-    isAdmin: isAdminPhone(u.phone),
+    isAdmin,
+    earlyAccess: isAdmin || invited,
     createdAt: u.createdAt.toISOString(),
   };
 }

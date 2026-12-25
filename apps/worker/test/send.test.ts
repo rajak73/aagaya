@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq, notifications, pushSubscriptions, users, type DbHandle } from "@aagaya/db";
+import { eq, notifications, pushSubscriptions, stockEvents, users, watches, type DbHandle } from "@aagaya/db";
 import type { NotificationChannel } from "@aagaya/shared";
 import type { ChannelPolicy } from "../src/channels";
 import { MAX_DELIVERY_TRIES, runSend } from "../src/jobs/send";
@@ -227,6 +227,43 @@ describe("WebPushProvider", () => {
   it("a user with no subscriptions left is skipped", async () => {
     const { id } = await userWithSubs(0);
     expect(await send(provider(async () => undefined), id)).toEqual({ status: "skipped" });
+  });
+});
+
+describe("runSend re-checks the alert", () => {
+  it("skips alerts that stopped being true by send time, without calling the provider", async () => {
+    const fake = new FakeStore();
+    const store = await createStore(h.db, "myntra");
+    const l = await createListing(h.db, store, fake, "masala", [{ label: "UK 8", inStock: false }, { label: "UK 9", inStock: true }]);
+    const alert = async (size: string, o: { maxPricePaise?: number; eventAt?: Date } = {}) => {
+      const userId = await createUser(h.db);
+      const variantId = l.sizeIds[size]!;
+      const [w] = await h.db
+        .insert(watches)
+        .values({ userId, productId: l.productId, variantId, status: "notified", maxPricePaise: o.maxPricePaise })
+        .returning();
+      const [ev] = await h.db
+        .insert(stockEvents)
+        .values({ productId: l.productId, variantId, type: "restock", createdAt: o.eventAt })
+        .returning();
+      const [n] = await h.db
+        .insert(notifications)
+        .values({ userId, watchId: w!.id, eventId: ev!.id, productId: l.productId, variantId, channel: "whatsapp", title: "t", body: "b" })
+        .returning();
+      return n!.id;
+    };
+    const p = new Stub(() => ({ provider: "stub", providerMessageId: "1" }));
+    const cases = [
+      [await alert("UK 8"), "size is out of stock again"],
+      [await alert("UK 9", { maxPricePaise: 399_900 }), "price is above the target again"],
+      [await alert("UK 9", { eventAt: new Date(Date.now() - 25 * 3600_000) }), "alert is too old"],
+    ] as const;
+    for (const [id, error] of cases) {
+      expect(await send(p, id)).toEqual({ status: "skipped" });
+      expect(await row(id)).toMatchObject({ status: "skipped", error });
+    }
+    expect(p.calls).toBe(0);
+    expect(await send(p, await alert("UK 9"))).toEqual({ status: "sent" });
   });
 });
 

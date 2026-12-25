@@ -13,10 +13,12 @@ import {
 } from "@aagaya/db";
 import type { Logger, NotificationStatus, StoreAdapterId } from "@aagaya/shared";
 import { channelBlocked, type ChannelPolicy } from "../channels";
+import type { AlertContext } from "../messages";
 import { ProviderError, type ChannelProvider, type OutgoingAlert } from "../providers/types";
 import type { SendChannel } from "../queues";
 import type { Stats } from "../stats";
-import { pushTag, toAlertContext } from "./context";
+import { isEligible, pushTag, toAlertContext } from "./context";
+import { MAX_EVENT_AGE_MS } from "./fanout";
 
 export interface SendDeps {
   db: Database;
@@ -52,6 +54,7 @@ export const MAX_DELIVERY_TRIES = 25;
  * - permanent errors: status "failed" right away, no retries burned
  * - transient errors: error recorded, outcome "retry"; on the final attempt the row is "failed"
  * - recipient opted out / unlinked since fan-out, or the channel isn't allowed: "skipped"
+ * - the alert stopped being true (size sold out again, price back above the target, event too old): "skipped"
  * Rows that are no longer pending are left alone, so a duplicate job is a no-op.
  */
 export async function runSend(deps: SendDeps, input: SendInput): Promise<SendOutcome> {
@@ -73,10 +76,10 @@ export async function runSend(deps: SendDeps, input: SendInput): Promise<SendOut
   const alert = await loadAlert(db, id, channel);
   if (!alert) return { status: "noop" };
 
-  const unreachable = channelBlocked(deps.channels, channel, alert.storeAdapter) ?? reachability(channel, alert.user);
-  if (unreachable) {
-    await finish(db, id, "skipped", { error: unreachable });
-    log.info(`send #${id} ${channel} skipped: ${unreachable}`);
+  const skip = alert.stale ?? channelBlocked(deps.channels, channel, alert.storeAdapter) ?? reachability(channel, alert.user);
+  if (skip) {
+    await finish(db, id, "skipped", { error: skip });
+    log.info(`send #${id} ${channel} skipped: ${skip}`);
     return { status: "skipped" };
   }
 
@@ -137,6 +140,7 @@ async function finish(
 
 interface LoadedAlert {
   outgoing: OutgoingAlert;
+  stale: string | null;
   storeAdapter: StoreAdapterId | null;
   user: {
     phone: string | null;
@@ -165,6 +169,7 @@ async function loadAlert(db: Database, id: number, channel: SendChannel): Promis
       telegramChatId: users.telegramChatId,
       name: users.name,
       eventType: stockEvents.type,
+      eventAt: stockEvents.createdAt,
       oldPricePaise: stockEvents.oldPricePaise,
       newPricePaise: stockEvents.newPricePaise,
       productTitle: products.title,
@@ -179,6 +184,8 @@ async function loadAlert(db: Database, id: number, channel: SendChannel): Promis
       variantOptionValues: variants.optionValues,
       variantPricePaise: variants.pricePaise,
       variantMrpPaise: variants.mrpPaise,
+      variantInStock: variants.inStock,
+      variantActive: variants.isActive,
       maxPricePaise: watches.maxPricePaise,
     })
     .from(notifications)
@@ -191,9 +198,11 @@ async function loadAlert(db: Database, id: number, channel: SendChannel): Promis
     .where(eq(notifications.id, id));
   if (!r) return null;
 
+  const ctx = toAlertContext(r, r.maxPricePaise ?? null);
   return {
     user: r,
     storeAdapter: r.storeAdapter,
+    stale: staleness(r, ctx),
     outgoing: {
       notificationId: id,
       channel,
@@ -201,10 +210,24 @@ async function loadAlert(db: Database, id: number, channel: SendChannel): Promis
       copy: { title: r.title, body: r.body },
       url: r.url,
       imageUrl: r.imageUrl,
-      ctx: toAlertContext(r, r.maxPricePaise ?? null),
+      ctx,
       tag: pushTag(r.variantId),
     },
   };
+}
+
+/**
+ * Why a stock alert no longer holds, or null. Sends can run long after the fan-out (retries,
+ * throttling, the recovery sweep after an outage), so its checks are repeated right before sending.
+ */
+function staleness(
+  r: { eventAt: Date | null; variantId: number | null; variantInStock: boolean | null; variantActive: boolean | null },
+  ctx: AlertContext | null,
+): string | null {
+  if (r.eventAt && Date.now() - r.eventAt.getTime() > MAX_EVENT_AGE_MS) return "alert is too old";
+  if (r.variantId !== null && !(r.variantInStock && r.variantActive)) return "size is out of stock again";
+  if (ctx && !isEligible(ctx.kind, ctx.pricePaise, ctx.targetPricePaise)) return "price is above the target again";
+  return null;
 }
 
 /** Why the user can no longer be reached on this channel (changed settings after fan-out), or null. */

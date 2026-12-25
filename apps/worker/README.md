@@ -62,7 +62,8 @@ dropped instead of sent.
 - Other channels start `pending`, then become:
   - `sent` with `provider` = `whatsapp-cloud` | `telegram` | `resend` | `webpush` | `dev` (dev = not delivered, logged only; never in production)
   - `failed` (permanent error, or a transient error on the job's last attempt); `error` holds the reason
-  - `skipped` (user opted out / unlinked / removed all push subscriptions after the alert was created, or the channel is no longer allowed)
+  - `skipped` (user opted out / unlinked / removed all push subscriptions after the alert was created, the channel is no longer allowed,
+    or by send time the size sold out again, its price went back above the target or the event is over 24 h old)
 - `title` / `body` are the plain-text copy; `url` is `${APP_URL}/r/n/<id>`; `imageUrl` is absolute.
 - `attempts` counts delivery attempts; `providerMessageId` is the provider's id (`"1/2 browsers"` for web push).
 - Watches that were alerted become `status = "notified"`, `notifyCount + 1`, `notifiedAt = now`,

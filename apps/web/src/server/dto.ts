@@ -1,5 +1,6 @@
 // Every DB row -> API DTO conversion lives here, so the wire format is defined in one place.
 import {
+  displayColor,
   getEnv,
   productRedirectPath,
   SOLD_OUT_FREQUENCIES,
@@ -53,7 +54,7 @@ export function toVariantDTO(v: Variant, watcherCount: number): VariantDTO {
   return {
     id: v.id,
     sizeLabel: v.sizeLabel,
-    colorLabel: v.colorLabel,
+    colorLabel: displayColor(null, v),
     inStock: v.inStock,
     isActive: v.isActive,
     stockQty: v.stockQty,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { displayColor } from "@aagaya/shared";
 import {
   alertCopy,
-  displayColor,
   displaySize,
   isPublicUrl,
   productName,

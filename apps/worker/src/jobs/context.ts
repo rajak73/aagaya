@@ -1,5 +1,5 @@
-import type { StockEventType, StoreAdapterId } from "@aagaya/shared";
-import { displayColor, type AlertContext, type AlertKind } from "../messages";
+import { displayColor, type StockEventType, type StoreAdapterId } from "@aagaya/shared";
+import type { AlertContext, AlertKind } from "../messages";
 
 /** The listing/size/event columns both fanout and send need to describe an alert. */
 export interface AlertSource {

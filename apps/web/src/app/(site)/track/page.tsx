@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 export default async function TrackPage(props: PageProps<"/track">) {
   const sp = await props.searchParams;
   const url = firstParam(sp.url)?.trim();
-  const sizes = firstParam(sp.sizes)?.split(",").filter(Boolean);
+  const variants = firstParam(sp.variants)?.split(",").map(Number).filter(Number.isSafeInteger);
 
   if (!url) {
     const waitlist = launchMode() === "waitlist";
@@ -42,5 +42,5 @@ export default async function TrackPage(props: PageProps<"/track">) {
   }
 
   // Keyed by URL so pasting a new link starts a fresh flow.
-  return <TrackFlow key={url} url={url} preselectSizes={sizes} />;
+  return <TrackFlow key={url} url={url} preselect={variants} />;
 }

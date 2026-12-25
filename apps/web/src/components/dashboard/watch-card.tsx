@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { ArrowUpRight, Pause, Play, RotateCcw, Trash, TrendingDown } from "lucide-react";
 import { formatPaise, productDisplayName } from "@aagaya/shared";
 import type { WatchDTO } from "@/lib/contracts";
-import { sizePhrase } from "@/lib/product";
+import { sizePhrase, variantLabel } from "@/lib/product";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
 import { Badge, LiveDot } from "@/components/ui/bits";
@@ -41,6 +41,7 @@ export function WatchCard({
   const inStockNow = variant.inStock && variant.isActive;
   const price = variant.pricePaise ?? product.pricePaise;
   const name = productDisplayName(product.brand, product.title);
+  const label = variantLabel(variant, product.colorLabel);
   // A price-target watch is only "on" while the price is at or under the target.
   const overTarget = w.maxPricePaise !== null && price !== null && price > w.maxPricePaise;
   const buyable = inStockNow && !overTarget;
@@ -62,7 +63,7 @@ export function WatchCard({
             ? "border-line bg-paper-2/40"
             : "border-line bg-card shadow-e1",
       )}
-      aria-label={`${name}, ${sizePhrase(variant.sizeLabel)}, ${w.status}`}
+      aria-label={`${name}, ${sizePhrase(label)}, ${w.status}`}
     >
       <div className="flex gap-4">
         <Link href={`/p/${product.id}`} className="shrink-0 rounded-xl">
@@ -86,7 +87,7 @@ export function WatchCard({
           </Link>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge tone={win ? "ink" : "neutral"} className="tabular-nums">
-              {variant.sizeLabel}
+              {label}
             </Badge>
             <Price pricePaise={variant.pricePaise ?? product.pricePaise} mrpPaise={variant.mrpPaise ?? product.mrpPaise} size="sm" />
           </div>
@@ -168,7 +169,7 @@ export function WatchCard({
           type="button"
           onClick={() => onDelete(w)}
           className="ml-auto -mr-1.5 grid size-11 place-items-center rounded-xl text-faint transition hover:bg-hot-soft hover:text-hot-ink"
-          aria-label={`Stop watching ${name} in ${sizePhrase(variant.sizeLabel)}`}
+          aria-label={`Stop watching ${name} in ${sizePhrase(label)}`}
           title="Remove"
         >
           <Trash className="size-[18px]" aria-hidden />

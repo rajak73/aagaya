@@ -17,6 +17,17 @@ export function sizePhraseStart(label: string): string {
 /** A size counts as sold out if it's out of stock or vanished from the listing. */
 export const isSoldOut = (v: Pick<VariantDTO, "inStock" | "isActive">) => !v.inStock || !v.isActive;
 
+/** "M", or "M · Almond Buff" when the size's colour isn't the listing's own (a multi-colour listing). */
+export const variantLabel = (v: Pick<VariantDTO, "sizeLabel" | "colorLabel">, listingColor: string | null) =>
+  v.colorLabel && v.colorLabel !== listingColor ? `${v.sizeLabel} · ${v.colorLabel}` : v.sizeLabel;
+
+/** Sizes per colour, in store order; one group with no colour when the sizes don't differ by colour. */
+export function colorGroups<V extends Pick<VariantDTO, "colorLabel">>(variants: V[]): { color: string | null; variants: V[] }[] {
+  const groups = new Map<string | null, V[]>();
+  for (const v of variants) groups.set(v.colorLabel, [...(groups.get(v.colorLabel) ?? []), v]);
+  return groups.size > 1 ? [...groups].map(([color, vs]) => ({ color, variants: vs })) : [{ color: null, variants }];
+}
+
 /** History dot tone: mint = stock came back / appeared, muted = gone, ink = price change. (Volt isn't a status colour.) */
 export type EventTone = "ink" | "mint" | "muted";
 

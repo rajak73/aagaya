@@ -8,9 +8,10 @@ import { keys } from "@/lib/api";
 import type { ProductPageDTO } from "@/lib/contracts";
 import { useNow } from "@/lib/hooks";
 import { productDisplayName } from "@aagaya/shared";
-import { eventGroupCopy, groupEvents, isSoldOut, restockGapLabel, restockInsightLine } from "@/lib/product";
+import { eventGroupCopy, groupEvents, isSoldOut, restockGapLabel, restockInsightLine, variantLabel } from "@/lib/product";
 import { cn, formatDateTime, plural, timeAgo, trackHref } from "@/lib/utils";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
+import { SizeGroups } from "@/components/track/size-grid";
 import { LiveDot } from "@/components/ui/bits";
 import { AnchorButton, Button, LinkButton } from "@/components/ui/button";
 
@@ -120,8 +121,8 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
                 {product.lastCheckedAt ? `Checked ${timeAgo(product.lastCheckedAt, now)}` : "Live"}
               </p>
             </div>
-            <ul className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {product.variants.map((v) => {
+            <SizeGroups variants={product.variants} className="mt-4" listClassName="sm:grid-cols-4">
+              {(v) => {
                 const out = isSoldOut(v);
                 const inner = (
                   <>
@@ -149,23 +150,19 @@ export function LiveProduct({ initial }: { initial: ProductPageDTO }) {
                   </>
                 );
                 const cls = "flex min-h-16 flex-col items-center justify-center rounded-xl border px-2 py-2.5 text-center transition-colors";
-                return (
-                  <li key={v.id}>
-                    {out ? (
-                      <Link
-                        href={trackHref(product.url, [v.sizeLabel])}
-                        className={cn(cls, "border-dashed border-ink/30 bg-paper hover:border-solid hover:border-ink/50 hover:bg-card")}
-                        aria-label={`Watch ${v.sizeLabel}`}
-                      >
-                        {inner}
-                      </Link>
-                    ) : (
-                      <div className={cn(cls, "border-mint/30 bg-mint-soft/60")}>{inner}</div>
-                    )}
-                  </li>
+                return out ? (
+                  <Link
+                    href={trackHref(product.url, [v.id])}
+                    className={cn(cls, "border-dashed border-ink/30 bg-paper hover:border-solid hover:border-ink/50 hover:bg-card")}
+                    aria-label={`Watch ${variantLabel(v, product.colorLabel)}`}
+                  >
+                    {inner}
+                  </Link>
+                ) : (
+                  <div className={cn(cls, "border-mint/30 bg-mint-soft/60")}>{inner}</div>
                 );
-              })}
-            </ul>
+              }}
+            </SizeGroups>
           </section>
 
           <div className="mt-6 flex flex-wrap gap-2.5">

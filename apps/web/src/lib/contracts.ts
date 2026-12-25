@@ -104,6 +104,7 @@ export interface StoreDTO {
 export interface VariantDTO {
   id: number;
   sizeLabel: string;
+  /** What sets this size apart from the listing's other rows: its colour plus any other non-size option ("Almond Buff / Oversized"). */
   colorLabel: string | null;
   inStock: boolean;
   /** False if the size vanished from the listing (treated as out of stock). */

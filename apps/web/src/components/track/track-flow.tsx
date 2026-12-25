@@ -34,7 +34,7 @@ import type { ProductDTO, StoreDTO, UserDTO, VariantDTO, WatchDTO } from "@/lib/
 import { hostOf, LOADING_LINES, resolveErrorCopy } from "@/lib/copy";
 import { useDevTools, useWaitlistMode } from "@/lib/app-config";
 import { useChannels, useMe, useNow, useWatches } from "@/lib/hooks";
-import { sizeList, sizePhrase } from "@/lib/product";
+import { sizeList, sizePhrase, variantLabel } from "@/lib/product";
 import { useOnLoggedIn } from "@/lib/session-client";
 import { FALLBACK_STORES } from "@/lib/stores";
 import { WaitlistOnlyView } from "@/components/waitlist/waitlist-only";
@@ -252,7 +252,7 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
           Done! Hum bata denge jab aa jaye.
         </h1>
         <p className="mt-4 text-[17px] leading-[26px] text-ink/80">
-          We&apos;re watching <b>{watches.length === 1 ? sizePhrase(watches[0].variant.sizeLabel) : plural(watches.length, "size")}</b> of{" "}
+          We&apos;re watching <b>{watches.length === 1 ? sizePhrase(variantLabel(watches[0].variant, product.colorLabel)) : plural(watches.length, "size")}</b> of{" "}
           {name}. One ping the moment it&apos;s back — then you go cop.
         </p>
 
@@ -263,7 +263,7 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
             <ul className="mt-2 flex flex-wrap gap-1.5">
               {watches.map((w) => (
                 <li key={w.id}>
-                  <Badge tone="ink">{w.variant.sizeLabel}</Badge>
+                  <Badge tone="ink">{variantLabel(w.variant, product.colorLabel)}</Badge>
                 </li>
               ))}
             </ul>
@@ -356,7 +356,7 @@ function Success({ product, watches }: { product: ProductDTO; watches: WatchDTO[
 
 /* ------------------------------------------------------------------ main */
 
-export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes?: string[] }) {
+export function TrackFlow({ url, preselect }: { url: string; preselect?: number[] }) {
   const { user } = useMe();
   const { data: channelsData } = useChannels();
   const { mutate: globalMutate } = useSWRConfig();
@@ -398,13 +398,13 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
   const watchable = (v: VariantDTO) =>
     isSoldOut(v) || (priceTargetPaise !== null && (v.pricePaise ?? currentPrice ?? 0) > priceTargetPaise);
 
-  // Until the user taps something, pre-select sizes from ?sizes= (e.g. coming from a product page).
+  // Until the user taps something, pre-select sizes from ?variants= (e.g. coming from a product page).
   const selected = useMemo(() => {
     if (picked) return picked;
-    if (!product || !preselectSizes?.length) return new Set<number>();
-    const wanted = new Set(preselectSizes.map((s) => s.trim().toLowerCase()));
-    return new Set(product.variants.filter((v) => isSoldOut(v) && wanted.has(v.sizeLabel.toLowerCase())).map((v) => v.id));
-  }, [picked, product, preselectSizes]);
+    if (!product || !preselect?.length) return new Set<number>();
+    return new Set(product.variants.filter((v) => isSoldOut(v) && preselect.includes(v.id)).map((v) => v.id));
+  }, [picked, product, preselect]);
+  const label = (v: VariantDTO) => variantLabel(v, product?.colorLabel ?? null);
 
   const effective = product ? product.variants.filter((v) => selected.has(v.id) && watchable(v)) : [];
   const inStock = product ? product.variants.filter((v) => !isSoldOut(v)) : [];
@@ -489,7 +489,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
     effective.length === 0
       ? "Pick a size"
       : effective.length === 1
-        ? `Notify me · ${sizeList([effective[0].sizeLabel])}`
+        ? `Notify me · ${sizeList([label(effective[0])])}`
         : `Notify me · ${effective.length} sizes`;
 
   return (
@@ -588,7 +588,8 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
             </div>
 
             <SizeGrid
-              className={cn("mt-5", product.variants.length > 6 && "sm:grid-cols-4")}
+              className="mt-5"
+              listClassName={cn(product.variants.length > 6 && "sm:grid-cols-4")}
               variants={product.variants}
               selected={selected}
               onToggle={toggle}
@@ -599,7 +600,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
               <p className="mt-3 text-sm text-muted">
                 <BellRing className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
                 You&apos;re already watching{" "}
-                {sizeList(product.variants.filter((v) => watching.has(v.id)).map((v) => v.sizeLabel)).replace(/^Size/, "size")}.{" "}
+                {sizeList(product.variants.filter((v) => watching.has(v.id)).map(label)).replace(/^Size/, "size")}.{" "}
                 <Link href="/dashboard" className="font-semibold text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
                   Manage in your watchlist
                 </Link>
@@ -610,7 +611,7 @@ export function TrackFlow({ url, preselectSizes }: { url: string; preselectSizes
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-mint-soft/70 p-2.5 pl-4">
                 <p className="text-sm">
                   <span className="font-bold text-mint-ink">Available now:</span>{" "}
-                  {inStock.map((v) => v.sizeLabel).join(", ")}
+                  {inStock.map(label).join(", ")}
                 </p>
                 <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="outline" size="sm">
                   Buy now <ArrowUpRight aria-hidden />

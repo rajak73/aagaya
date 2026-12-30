@@ -115,6 +115,28 @@ describe("applySnapshot", () => {
     expect(rows.find((v) => v.id === before!.id)).toMatchObject({ externalId: "new-9", inStock: true, restockCount: 1 });
   });
 
+  it("re-arms alerted watches once their size sells out, vanishes or climbs back above the target", async () => {
+    const { productId } = await apply(
+      snap([size("UK 8", true), size("UK 9", true), size("UK 10", true), size("UK 11", true, 3_999_00)]),
+    );
+    const vs = await db.select().from(variants).orderBy(variants.sortOrder);
+    const [u] = await db.insert(users).values({ phone: "+919800000004" }).returning();
+    await db.insert(watches).values(
+      vs.map((v) => ({ userId: u!.id, productId, variantId: v.id, status: "notified" as const, maxPricePaise: v.sizeLabel === "UK 11" ? 4_000_00 : null })),
+    );
+
+    await apply(snap([size("UK 8", false), size("UK 9", true), size("UK 11", true)]));
+    const ws = await db.select({ size: variants.sizeLabel, status: watches.status }).from(watches).innerJoin(variants, eq(variants.id, watches.variantId));
+    expect(Object.fromEntries(ws.map((w) => [w.size, w.status]))).toEqual({
+      "UK 8": "active",
+      "UK 9": "notified",
+      "UK 10": "active",
+      "UK 11": "active",
+    });
+    // Alerted or re-armed, every one of them keeps the listing polled.
+    expect(await refreshWatcherCount(db, productId)).toBe(4);
+  });
+
   it("skips writing sizes that didn't change", async () => {
     await apply(snap([size("UK 8", false), size("UK 9", true)]));
     const before = await db.select({ id: variants.id, at: variants.updatedAt }).from(variants);
@@ -131,22 +153,22 @@ describe("applySnapshot", () => {
 });
 
 describe("refreshWatcherCount", () => {
-  it("counts after taking the listing lock, so a racing fan-out can't write a stale count", async () => {
+  it("counts after taking the listing lock, so a racing writer can't write a stale count", async () => {
     const { productId } = await apply(snap([size("M", true), size("L", false)]));
     const [m, l] = await db.select().from(variants).orderBy(variants.sortOrder);
     const [u1, u2] = await db.insert(users).values([{ phone: "+919800000001" }, { phone: "+919800000002" }]).returning();
     const [w1] = await db.insert(watches).values({ userId: u1!.id, productId, variantId: m!.id }).returning();
     await refreshWatcherCount(db, productId);
 
-    let fanoutChanged!: () => void;
+    let pauseChanged!: () => void;
     let createRefreshed!: () => void;
-    const changed = new Promise<void>((r) => (fanoutChanged = r));
+    const changed = new Promise<void>((r) => (pauseChanged = r));
     const refreshed = new Promise<void>((r) => (createRefreshed = r));
 
-    // Fan-out flips w1 to notified, then refreshes while the create below holds the listing lock.
-    const fanout = db.transaction(async (tx) => {
-      await tx.update(watches).set({ status: "notified" }).where(eq(watches.id, w1!.id));
-      fanoutChanged();
+    // A pause of w1 refreshes while the create below holds the listing lock.
+    const pause = db.transaction(async (tx) => {
+      await tx.update(watches).set({ status: "paused" }).where(eq(watches.id, w1!.id));
+      pauseChanged();
       await refreshed;
       await refreshWatcherCount(tx, productId);
     });
@@ -155,9 +177,9 @@ describe("refreshWatcherCount", () => {
       await tx.insert(watches).values({ userId: u2!.id, productId, variantId: l!.id });
       await refreshWatcherCount(tx, productId);
       createRefreshed();
-      await new Promise((r) => setTimeout(r, 300)); // let the fan-out block on the lock
+      await new Promise((r) => setTimeout(r, 300)); // let the pause block on the lock
     });
-    await Promise.all([fanout, create]);
+    await Promise.all([pause, create]);
 
     const [p] = await db.select({ n: products.watcherCount }).from(products).where(eq(products.id, productId));
     expect(p!.n).toBe(1);

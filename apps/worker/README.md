@@ -62,11 +62,15 @@ dropped instead of sent.
 - Other channels start `pending`, then become:
   - `sent` with `provider` = `whatsapp-cloud` | `telegram` | `resend` | `webpush` | `dev` (dev = not delivered, logged only; never in production)
   - `failed` (permanent error, or a transient error on the job's last attempt); `error` holds the reason
-  - `skipped` (user opted out / unlinked / removed all push subscriptions after the alert was created, or the channel is no longer allowed)
+  - `skipped` (user opted out / unlinked / removed all push subscriptions after the alert was created, the channel is no longer allowed,
+    or by send time the size sold out again, its price went back above the target or the event is over 24 h old)
 - `title` / `body` are the plain-text copy; `url` is `${APP_URL}/r/n/<id>`; `imageUrl` is absolute.
 - `attempts` counts delivery attempts; `providerMessageId` is the provider's id (`"1/2 browsers"` for web push).
-- Watches that were alerted become `status = "notified"`, `notifyCount + 1`, `notifiedAt = now`,
-  and `products.watcher_count` is refreshed. Re-arming (status `active`) is the web app's job.
+- Watches that were alerted become `status = "notified"`, `notifyCount + 1`, `notifiedAt = now`.
+  They re-arm themselves: the check that sees the size sold out, gone, or back above the watch's
+  target sets them `active` again. Both states count in `products.watcher_count`, so the listing
+  stays polled. A watch alerted in the last `ALERT_COOLDOWN_MIN` (30) minutes is left out of a
+  fan-out, so a size flapping in and out of stock pings once.
 
 Who gets what for one event: restock → every active watch on that size, except watches whose
 `maxPricePaise` is below the current price; price_drop → only watches with `maxPricePaise` that
@@ -161,7 +165,7 @@ errors, 429 and 5xx don't count: they say nothing about the subscription).
 ## Operations
 
 - Boot log shows which channels are live vs dev (off in production).
-- Every 5 minutes `watcher_count` is reconciled against active watches; any fix is logged as a warning.
+- Every 5 minutes `watcher_count` is reconciled against active and notified watches; any fix is logged as a warning.
 - Every minute: `last 1m: checks 12 ok / 1 failed · 2 alerts · 30 notifications · sends 28 ok / 0 failed` plus non-empty queue depths.
 - SIGINT/SIGTERM: stop the scheduler and bot, let in-flight jobs finish, close queues, DB and Redis
   (forced exit after 30s, or on a second signal).

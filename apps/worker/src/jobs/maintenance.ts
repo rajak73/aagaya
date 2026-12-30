@@ -131,7 +131,7 @@ export async function runRecoverySweep(db: Database, queues: Queues, log: Logger
 }
 
 /**
- * Every few minutes: fix listings whose watcher_count drifted from their active watches (a writer
+ * Every few minutes: fix listings whose watcher_count drifted from their watches (a writer
  * that forgot refreshWatcherCount). A drifted count means a listing is polled when nobody watches
  * it, or not polled when somebody does, so every fix is logged.
  */

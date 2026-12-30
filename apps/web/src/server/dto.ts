@@ -1,5 +1,6 @@
 // Every DB row -> API DTO conversion lives here, so the wire format is defined in one place.
 import {
+  displayColor,
   getEnv,
   productRedirectPath,
   SOLD_OUT_FREQUENCIES,
@@ -53,7 +54,7 @@ export function toVariantDTO(v: Variant, watcherCount: number): VariantDTO {
   return {
     id: v.id,
     sizeLabel: v.sizeLabel,
-    colorLabel: v.colorLabel,
+    colorLabel: displayColor(null, v),
     inStock: v.inStock,
     isActive: v.isActive,
     stockQty: v.stockQty,
@@ -115,7 +116,8 @@ export function toStockEventDTO(e: StockEvent, sizeLabel: string | null): StockE
   };
 }
 
-export function toUserDTO(u: User, pushSubscriptions: number): UserDTO {
+export function toUserDTO(u: User, pushSubscriptions: number, invited: boolean): UserDTO {
+  const isAdmin = isAdminPhone(u.phone);
   return {
     id: u.id,
     phone: u.phone,
@@ -129,7 +131,8 @@ export function toUserDTO(u: User, pushSubscriptions: number): UserDTO {
     telegramUsername: u.telegramUsername,
     pushSubscriptions,
     // Live from ADMIN_PHONES, never the stored flag: removing a number revokes access immediately.
-    isAdmin: isAdminPhone(u.phone),
+    isAdmin,
+    earlyAccess: isAdmin || invited,
     createdAt: u.createdAt.toISOString(),
   };
 }

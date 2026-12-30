@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { motion } from "motion/react";
-import { ArrowUpRight, Pause, Play, RotateCcw, Trash, TrendingDown } from "lucide-react";
+import { ArrowUpRight, Pause, Play, Trash, TrendingDown } from "lucide-react";
 import { formatPaise, productDisplayName } from "@aagaya/shared";
 import type { WatchDTO } from "@/lib/contracts";
-import { sizePhrase } from "@/lib/product";
+import { sizePhrase, variantLabel } from "@/lib/product";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 import { Price, ProductImage, StoreBadge } from "@/components/product-bits";
 import { Badge, LiveDot } from "@/components/ui/bits";
@@ -25,14 +25,12 @@ export function WatchCard({
   now,
   onPause,
   onResume,
-  onRearm,
   onDelete,
 }: {
   w: WatchDTO;
   now: number;
   onPause: (w: WatchDTO) => void;
   onResume: (w: WatchDTO) => void;
-  onRearm: (w: WatchDTO) => void;
   onDelete: (w: WatchDTO) => void;
 }) {
   const { product, variant } = w;
@@ -41,6 +39,7 @@ export function WatchCard({
   const inStockNow = variant.inStock && variant.isActive;
   const price = variant.pricePaise ?? product.pricePaise;
   const name = productDisplayName(product.brand, product.title);
+  const label = variantLabel(variant, product.colorLabel);
   // A price-target watch is only "on" while the price is at or under the target.
   const overTarget = w.maxPricePaise !== null && price !== null && price > w.maxPricePaise;
   const buyable = inStockNow && !overTarget;
@@ -62,7 +61,7 @@ export function WatchCard({
             ? "border-line bg-paper-2/40"
             : "border-line bg-card shadow-e1",
       )}
-      aria-label={`${name}, ${sizePhrase(variant.sizeLabel)}, ${w.status}`}
+      aria-label={`${name}, ${sizePhrase(label)}, ${w.status}`}
     >
       <div className="flex gap-4">
         <Link href={`/p/${product.id}`} className="shrink-0 rounded-xl">
@@ -86,7 +85,7 @@ export function WatchCard({
           </Link>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <Badge tone={win ? "ink" : "neutral"} className="tabular-nums">
-              {variant.sizeLabel}
+              {label}
             </Badge>
             <Price pricePaise={variant.pricePaise ?? product.pricePaise} mrpPaise={variant.mrpPaise ?? product.mrpPaise} size="sm" />
           </div>
@@ -97,10 +96,13 @@ export function WatchCard({
         {notified ? (
           // The alert was a moment in time; the card shows what the size is doing *now*.
           buyable ? (
-            <span className="font-semibold text-ink">
-              {w.maxPricePaise ? `Hit your price — in stock at ${price !== null ? formatPaise(price) : "your target"}` : "In stock right now"}
-              <span className="font-normal text-muted">{alerted}</span>
-            </span>
+            <>
+              <span className="font-semibold text-ink">
+                {w.maxPricePaise ? `Hit your price — in stock at ${price !== null ? formatPaise(price) : "your target"}` : "In stock right now"}
+                <span className="font-normal text-muted">{alerted}</span>
+              </span>
+              <span>Sells out again? We&apos;ll ping on the next restock</span>
+            </>
           ) : inStockNow ? (
             <span className="font-semibold text-hot-ink">
               Price went back up{price !== null ? ` to ${formatPaise(price)}` : ""}
@@ -141,20 +143,10 @@ export function WatchCard({
             <AnchorButton href={product.buyUrl} target="_blank" rel="noopener" variant="volt" size="sm" className="flex-1 sm:flex-none">
               Buy now <ArrowUpRight aria-hidden />
             </AnchorButton>
-            {notified ? (
-              <Button variant="outline" size="sm" onClick={() => onRearm(w)} className="flex-1 sm:flex-none">
-                <RotateCcw aria-hidden /> Watch again
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" onClick={() => onPause(w)}>
-                <Pause aria-hidden /> Pause
-              </Button>
-            )}
+            <Button variant="outline" size="sm" onClick={() => onPause(w)}>
+              <Pause aria-hidden /> Pause
+            </Button>
           </>
-        ) : notified ? (
-          <Button variant="primary" size="sm" onClick={() => onRearm(w)} className="flex-1 sm:flex-none">
-            <RotateCcw aria-hidden /> Watch again
-          </Button>
         ) : paused ? (
           <Button variant="primary" size="sm" onClick={() => onResume(w)}>
             <Play aria-hidden /> Resume
@@ -168,7 +160,7 @@ export function WatchCard({
           type="button"
           onClick={() => onDelete(w)}
           className="ml-auto -mr-1.5 grid size-11 place-items-center rounded-xl text-faint transition hover:bg-hot-soft hover:text-hot-ink"
-          aria-label={`Stop watching ${name} in ${sizePhrase(variant.sizeLabel)}`}
+          aria-label={`Stop watching ${name} in ${sizePhrase(label)}`}
           title="Remove"
         >
           <Trash className="size-[18px]" aria-hidden />

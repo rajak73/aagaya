@@ -3,7 +3,9 @@ import { and, eq, products, sql, variants, watches } from "@aagaya/db";
 import { DELETE as deleteRoute, PATCH as patchRoute } from "@/app/api/watches/[id]/route";
 import { GET as listRoute, POST as createRoute } from "@/app/api/watches/route";
 import type { UserDTO } from "@/lib/contracts";
+import { colorGroups, variantLabel } from "@/lib/product";
 import { AppError } from "@/server/errors";
+import { getProductPage } from "@/server/products";
 import { createWatches, deleteWatch, listWatches, updateWatch } from "@/server/watches";
 import { db, idCtx, makeProduct, makeStore, makeUser, request, resetState, snapshot } from "./helpers";
 
@@ -86,8 +88,6 @@ describe("create", () => {
     expect(await db().select().from(watches)).toHaveLength(1);
 
     await db().update(watches).set({ status: "notified", notifyCount: 1, maxPricePaise: 100 });
-    await refreshCount(product.id);
-    expect(await watcherCount(product.id)).toBe(0);
     const [rearmed] = await createWatches(db(), alice, { productId: product.id, variantIds: [variants.M!.id] });
     expect(rearmed).toMatchObject({ id: a!.id, status: "active", notifyCount: 1, maxPricePaise: 100 }); // omitted price kept
     expect(await watcherCount(product.id)).toBe(1);
@@ -113,9 +113,39 @@ describe("create", () => {
   });
 });
 
-async function refreshCount(productId: number) {
-  await db().execute(sql`UPDATE products SET watcher_count = (SELECT count(*) FROM watches WHERE product_id = ${productId} AND status = 'active') WHERE id = ${productId}`);
-}
+describe("multi-colour listings", () => {
+  it("tell same-size rows apart by colour, so a watch targets one colour's size", async () => {
+    const store = await makeStore({ slug: "hoodies" });
+    const rows = ["Black", "Almond Buff"].flatMap((color) => ["S", "M"].map((size) => ({ color, size })));
+    const { product } = await makeProduct(store, {
+      ...snapshot("hoodie", {}),
+      colorLabel: null,
+      variants: rows.map(({ color, size }, i) => ({
+        externalId: `${color}-${size}`,
+        sizeLabel: size,
+        colorLabel: color,
+        optionValues: { Color: color, Size: size },
+        inStock: false,
+        pricePaise: 199_900,
+        mrpPaise: 199_900,
+        sortOrder: i,
+      })),
+    });
+    const groups = colorGroups((await getProductPage(db(), product.id))!.product.variants);
+    expect(groups.map((g) => [g.color, g.variants.map((v) => v.sizeLabel)])).toEqual([
+      ["Black", ["S", "M"]],
+      ["Almond Buff", ["S", "M"]],
+    ]);
+
+    const [w] = await createWatches(db(), alice, { productId: product.id, variantIds: [groups[1]!.variants[1]!.id] });
+    expect(variantLabel(w!.variant, w!.product.colorLabel)).toBe("M · Almond Buff");
+
+    // Single-colour listings read exactly as before.
+    const tee = (await getProductPage(db(), fixture.product.id))!.product;
+    expect(colorGroups(tee.variants)).toEqual([{ color: null, variants: tee.variants }]);
+    expect(variantLabel(tee.variants[1]!, tee.colorLabel)).toBe("M");
+  });
+});
 
 describe("update / delete", () => {
   it("pause, resume and price changes update watcher_count in the same transaction", async () => {

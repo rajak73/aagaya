@@ -24,7 +24,7 @@ Two more signals to read by hand:
 
 | Result | What to do |
 |---|---|
-| All 4 targets met | Launch: buy the WhatsApp Cloud API number, a proxy and hosting, then switch `LAUNCH_MODE=open` and invite the Founding 100 in batches from `/admin/waitlist`. |
+| All 4 targets met | Launch: invite the Founding 100 in batches from `/admin/waitlist` while still in waitlist mode (an invite gives early access; tell them yourself), buy the WhatsApp Cloud API number, a proxy and hosting, then switch `LAUNCH_MODE=open`. |
 | Sign-ups ≥ 100 but low pain or low "would pay" | Launch free with affiliate revenue only. Watch retention before building a paid plan. |
 | Under 50 sign-ups after real effort | Change the pitch before changing the product. Try one niche, e.g. "sneaker drops only" or "Myntra sale sizes only", and run another 7 days. |
 
@@ -79,4 +79,5 @@ counts itself.
 
 See "Going live" in the README: the WhatsApp Cloud API templates, Telegram bot, a proxy for
 AJIO, affiliate accounts, a CAPTCHA on OTP, privacy policy and terms, and `CLIENT_IP_HEADER` for
-your host. Then set `LAUNCH_MODE=open` and invite Founding members from `/admin/waitlist`.
+your host. Invite Founding members from `/admin/waitlist` first (in waitlist mode an invite is
+early access; the app doesn't message them), then set `LAUNCH_MODE=open`.

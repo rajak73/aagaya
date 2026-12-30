@@ -16,9 +16,11 @@ Requires Node 22.9+, pnpm 9 and Docker.
 
 ```bash
 cp .env.example .env          # then set SESSION_SECRET (openssl rand -hex 32) and VAPID keys
-pnpm setup                    # install, start Postgres + Redis, migrate, seed
+pnpm run setup                # install, start Postgres + Redis, migrate, seed
 pnpm dev                      # web on http://localhost:3000 + worker
 ```
+
+Write `pnpm run setup`: plain `pnpm setup` is pnpm's own command and never reaches this script.
 
 With no WhatsApp/Telegram/Resend credentials every message lands in the **dev outbox**
 (http://localhost:3000/dev/outbox) instead of being delivered, so the whole product can be
@@ -61,8 +63,10 @@ While in waitlist mode:
   `apps/web/src/lib/legal.ts` (entity name, grievance officer, contact email, address) and have
   a lawyer review both pages.
 
-Launch day: configure WhatsApp, set `LAUNCH_MODE=open`, and invite the Founding 100 from
-`/admin/waitlist`.
+Before launch, invite the Founding 100 in batches from `/admin/waitlist`. While `LAUNCH_MODE` is
+`waitlist`, an invite gives that phone number early access to real stores. The app doesn't message
+them, so send the news yourself. Launch day: configure WhatsApp and set `LAUNCH_MODE=open`, which
+opens real stores to everyone who logs in with a phone number, so invites change nothing after that.
 
 ## How it works
 
@@ -124,7 +128,8 @@ waiting for five sizes of one shoe cost exactly one request per check cycle.
 which is how CI and most hosts pass settings.
 
 Tests use their own databases (`aagaya_test_web`, `aagaya_test_worker`, `aagaya_test_db`) and
-non-zero Redis DBs, and refuse to run against anything else. Create and migrate them once:
+non-zero Redis DBs, and refuse to run against anything else. `TEST_DATABASE_URL` and
+`TEST_REDIS_URL` point them at another server. Create and migrate them once:
 
 ```bash
 for db in aagaya_test_web aagaya_test_worker aagaya_test_db; do
@@ -143,11 +148,11 @@ CI (`.github/workflows/ci.yml`) does the same against service containers, then r
   cooldown, 5 an hour, 10 a day), per IP (IPv6 counted per /64) and by a global budget. Sessions
   are opaque httpOnly cookies, and only their hash is stored. Mutations are JSON-only and
   same-origin checked.
-- **Server-side fetching:** only catalog store domains and Shopify shops a user pastes are
-  fetched. Redirects are followed by hand and must stay on the store's domain, so there's no SSRF
-  to internal hosts. Responses are size-capped and snapshots sanitised. For pasted shops the host
-  is resolved once and the connection is pinned to an address checked as public, so a DNS answer
-  can't switch to an internal address between the check and the request.
+- **Server-side fetching:** only catalog store domains are fetched; a pasted link to any other
+  shop is refused before a request is made. Redirects are followed by hand and must stay on the
+  store's domain, so there's no SSRF to internal hosts. Responses are size-capped and snapshots
+  sanitised. The fetcher's path for user-supplied hosts also refuses non-public addresses at
+  connect time, so a DNS answer can't switch to an internal address after a check.
 - **Links in alerts:** `/r/n/<id>.<hmac>` links are signed. Bad signatures go home, and
   redirects only ever go to stored store URLs.
 - **Accounts:** email alerts need a confirmed address, and only confirmed addresses are unique.
